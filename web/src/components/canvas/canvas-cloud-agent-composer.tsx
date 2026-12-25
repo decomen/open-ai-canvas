@@ -31,6 +31,7 @@ import {
 import { canvasThemes } from "@/lib/canvas-theme";
 import { type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { UPLOAD_ACCEPT } from "@/lib/upload-policy";
 import { AGENT_FOCUS_NODE_LIMIT, agentModifierShortcut, agentTextLength, type AgentComposerSubmitMode } from "@/lib/canvas/agent-outbox";
 import { AGENT_LONG_TEXT_CHARS } from "@/lib/canvas/agent-composer-attachments";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
@@ -667,7 +668,7 @@ export function AgentChatComposer({
                                         ref={fileInputRef}
                                         hidden
                                         type="file"
-                                        accept="image/png,image/jpeg,image/webp,image/gif"
+                                        accept={UPLOAD_ACCEPT}
                                         multiple
                                         onChange={(event) => {
                                             void onAddFiles(event.target.files);

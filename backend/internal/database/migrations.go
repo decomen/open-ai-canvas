@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 131
+const CurrentSchemaVersion int64 = 135
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -438,6 +438,16 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.UploadStorageLock{})
 	}},
+	{version: 132, name: "knowledge_video_episode_assets", checksum: "sha256:knowledge-video-episode-assets-v132-20261225", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.EpisodeAsset{})
+	}},
+	{version: 133, name: "knowledge_video_genres_compliance", checksum: "sha256:knowledge-video-genres-compliance-v133-20261225", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.KnowledgeGenre{}, &model.KnowledgeComplianceRule{}, &model.KnowledgeComplianceCheck{})
+	}},
+	{version: 134, name: "knowledge_video_episode_content", checksum: "sha256:knowledge-video-episode-content-v134-20261225", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.KnowledgeEpisodeContent{})
+	}},
+	{version: 135, name: "knowledge_video_shot_subtitle", checksum: "sha256:knowledge-video-shot-subtitle-v135-20261225", apply: addColumnsMigration(&model.DramaShot{}, "Subtitle")},
 }
 
 func migratePaymentReconciliationBillImport(tx *gorm.DB) error {

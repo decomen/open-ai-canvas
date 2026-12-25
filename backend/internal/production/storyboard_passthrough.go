@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -102,14 +101,16 @@ func ParsePassthroughStoryboard(text string) ([]ScriptShot, error) {
 				case columnTransition:
 					shot.Transition = cell
 				case columnDuration:
-					match := durationNumber.FindStringSubmatch(strings.TrimSpace(cell))
-					if match == nil {
-						return nil, fmt.Errorf("分镜表第 %d 行需填写明确时长，例如 4.5s", row)
+					value, parseErr := parseStoryboardDurationCell(cell)
+					if parseErr != nil {
+						return nil, fmt.Errorf("分镜表第 %d 行%s", row, parseErr.Error())
 					}
-					shot.DurationSeconds, err = strconv.ParseFloat(match[1], 64)
-					if err != nil {
-						return nil, fmt.Errorf("分镜表第 %d 行时长无效", row)
+					if value == 0 {
+						return nil, fmt.Errorf("分镜表第 %d 行需填写明确时长，例如 4.5s 或 0-3s", row)
 					}
+					shot.DurationSeconds = value
+				case columnSubtitle:
+					shot.Subtitle = cell
 				}
 			}
 			if narration != "" {

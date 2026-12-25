@@ -2,13 +2,13 @@
 // 再以节点引用（@[node:ID]）随消息发出，Agent 能看图，也能拿它当生成参考，后端不用改。
 // 这里只放纯函数：附件状态签名、发送前补引用、选区合并、文件校验和复制文本。
 import { canvasNodeMentionToken, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { uploadCategoryForFile, uploadRejectionMessage } from "@/lib/upload-policy";
 import type { CanvasNodeData } from "@/types/canvas";
 
-/** 每条消息最多附带的图片数。 */
+/** 每条消息最多附带的附件数。 */
 export const AGENT_ATTACHMENT_MAX = 9;
 /** 粘贴的文字超过这个字数时，建议转成画布文本节点再引用。 */
 export const AGENT_LONG_TEXT_CHARS = 2000;
-const AGENT_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
 export type AgentAttachmentStatus = "pending" | "uploading" | "ready" | "error" | "local_only";
 export type AgentAttachmentState = { status: AgentAttachmentStatus; progress?: number; error?: string };
@@ -94,7 +94,7 @@ export function mergeAgentFocusNodeIds(priority: readonly string[], selected: re
 
 export type AgentAttachmentFileCheck = { accepted: File[]; problems: string[]; hasGif: boolean };
 
-/** 粘贴、拖入、上传共用的校验：只收 PNG / JPG / WebP / GIF，单张大小和每条张数有上限，重复的跳过。 */
+/** 粘贴、拖入、上传共用的校验：接受图片/视频/音频/文档/代码全量附件（ZIP 走项目导入），单个大小与每条数量有上限，重复的跳过。 */
 export function checkAgentAttachmentFiles(files: readonly File[], options: { existingCount: number; existingKeys: ReadonlySet<string>; maxBytes: number }): AgentAttachmentFileCheck {
     const seen = new Set<string>();
     const accepted: File[] = [];
@@ -105,23 +105,28 @@ export function checkAgentAttachmentFiles(files: readonly File[], options: { exi
         if (seen.has(key)) continue;
         seen.add(key);
         if (options.existingKeys.has(key)) {
-            problems.push("这张图片已经添加过");
+            problems.push("这个附件已经添加过");
             continue;
         }
         if (/^image\/hei[cf]/u.test(file.type) || /\.(heic|heif)$/iu.test(file.name)) {
             problems.push("暂不支持 HEIC 图片，请导出为 JPG 或 PNG 后再添加");
             continue;
         }
-        if (!AGENT_IMAGE_TYPES.has(file.type)) {
-            problems.push(`「${file.name || "文件"}」不是 PNG、JPG、WebP 或 GIF 图片`);
+        const category = uploadCategoryForFile(file);
+        if (category === "zip") {
+            problems.push(`「${file.name}」是 ZIP 压缩包，请在项目素材区使用 ZIP 导入`);
+            continue;
+        }
+        if (!category) {
+            problems.push(`「${file.name || "文件"}」${uploadRejectionMessage(file)}`);
             continue;
         }
         if (file.size > options.maxBytes) {
-            problems.push(`「${file.name || "图片"}」超过 ${Math.round(options.maxBytes / 1024 / 1024)}MB 上传上限`);
+            problems.push(`「${file.name || "文件"}」超过 ${Math.round(options.maxBytes / 1024 / 1024)}MB 上传上限`);
             continue;
         }
         if (options.existingCount + accepted.length >= AGENT_ATTACHMENT_MAX) {
-            problems.push(`每条消息最多 ${AGENT_ATTACHMENT_MAX} 张图片`);
+            problems.push(`每条消息最多 ${AGENT_ATTACHMENT_MAX} 个附件`);
             break;
         }
         if (file.type === "image/gif") hasGif = true;

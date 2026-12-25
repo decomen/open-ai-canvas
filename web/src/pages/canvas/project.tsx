@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
+import localforage from "localforage";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -3014,6 +3015,28 @@ function CanvasViewportPage() {
         },
         [getCanvasCenter, setNodes],
     );
+    // 首页 Agent 草稿：把文本与附件从 sessionStorage/localforage 取出并插入画布节点，随后清空草稿。
+    useEffect(() => {
+        const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("creation-agent-draft") : null;
+        if (!raw) return;
+        sessionStorage.removeItem("creation-agent-draft");
+        let text = "";
+        try {
+            text = String(JSON.parse(raw)?.text || "");
+        } catch {
+            text = "";
+        }
+        void (async () => {
+            try {
+                const files = (await localforage.getItem<File[]>("creation-agent-draft-files")) || [];
+                await localforage.removeItem("creation-agent-draft-files");
+                if (files.length) insertAgentFiles(files);
+                if (text) insertAgentText(text, "首页 Agent 草稿");
+            } catch {
+                if (text) insertAgentText(text, "首页 Agent 草稿");
+            }
+        })();
+    }, [insertAgentFiles, insertAgentText]);
     const insertAgentAssets = useCallback(
         async (payloads: InsertAssetPayload[]): Promise<AgentInsertedNode[]> =>
             (await handleAssetsInsert(payloads)).map((node) => ({

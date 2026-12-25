@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/ui/base/badges";
 import { FileImage, UploadCloud, X } from "lucide-react";
 
 import { ASSET_ASSIGNABLE_CATEGORY_OPTIONS, type AssetCategory } from "@/lib/asset-category";
+import { UPLOAD_ACCEPT, isUploadAccepted, uploadCategoryForFile, uploadRejectionMessage } from "@/lib/upload-policy";
 import { uploadImage } from "@/services/image-storage";
 import { localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
@@ -50,12 +51,20 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
 
     const chooseFiles = (files: File[]) => {
         if (uploadingRef.current) return;
-        const images = files.filter((file) => file.type.startsWith("image/"));
-        if (!images.length) {
+        const accepted: File[] = [];
+        for (const file of files) {
+            if (uploadCategoryForFile(file) === "zip") {
+                message.warning("ZIP 压缩包请在项目素材区使用 ZIP 导入");
+                continue;
+            }
+            if (isUploadAccepted(file)) accepted.push(file);
+            else message.warning(uploadRejectionMessage(file));
+        }
+        if (!accepted.length) {
             message.warning(t("library.assets.batch.chooseImages"));
             return;
         }
-        setItems((current) => [...current, ...images.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random()}`, file, status: "queued" as const }))]);
+        setItems((current) => [...current, ...accepted.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random()}`, file, status: "queued" as const }))]);
     };
 
     const uploadBatch = async () => {
@@ -71,22 +80,76 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                 const item = pending[cursor++];
                 setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "uploading", percent: 10, error: undefined } : entry)));
                 try {
-                    // uploadImage 已从本地文件读取尺寸，不再回读远端地址。
-                    const uploaded = await uploadImage(item.file, (loaded, total) => {
+                    const onProgress = (loaded: number, total: number) => {
                         const percent = total > 0 ? Math.min(95, Math.max(10, Math.round((loaded / total) * 95))) : 10;
                         setItems((current) => current.map((entry) => (entry.id === item.id && entry.status === "uploading" ? { ...entry, percent } : entry)));
-                    });
-                    addAsset({
-                        kind: "image",
+                    };
+                    const uploadKind = uploadCategoryForFile(item.file);
+                    const baseAsset = {
                         title: item.file.name.replace(/\.[^.]+$/, ""),
                         category,
                         folderId: folderId || undefined,
-                        coverUrl: uploaded.url,
                         tags,
                         source: "批量上传",
-                        metadata: { source: "manual-batch" },
-                        data: { dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType },
-                    });
+                    };
+                    if (uploadKind === "image") {
+                        // uploadImage 已从本地文件读取尺寸，不再回读远端地址。
+                        const uploaded = await uploadImage(item.file, (loaded, total) => onProgress(loaded, total));
+                        addAsset({
+                            ...baseAsset,
+                            kind: "image",
+                            coverUrl: uploaded.url,
+                            metadata: { source: "manual-batch" },
+                            data: { dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType },
+                        });
+                    } else if (uploadKind === "video" || uploadKind === "audio") {
+                        const { uploadMediaFile } = await import("@/services/file-storage");
+                        const uploaded = await uploadMediaFile(item.file, uploadKind, onProgress);
+                        if (uploadKind === "video") {
+                            addAsset({
+                                ...baseAsset,
+                                kind: "video",
+                                coverUrl: "",
+                                metadata: { source: "manual-batch" },
+                                data: {
+                                    url: uploaded.url,
+                                    storageKey: uploaded.storageKey,
+                                    width: uploaded.width || 0,
+                                    height: uploaded.height || 0,
+                                    durationMs: uploaded.durationMs,
+                                    bytes: uploaded.bytes,
+                                    mimeType: uploaded.mimeType || item.file.type || "video/mp4",
+                                },
+                            });
+                        } else {
+                            addAsset({
+                                ...baseAsset,
+                                kind: "audio",
+                                coverUrl: "",
+                                metadata: { source: "manual-batch" },
+                                data: {
+                                    url: uploaded.url,
+                                    storageKey: uploaded.storageKey,
+                                    durationMs: uploaded.durationMs,
+                                    bytes: uploaded.bytes,
+                                    mimeType: uploaded.mimeType || item.file.type || "audio/mpeg",
+                                },
+                            });
+                        }
+                    } else {
+                        // 文档/代码：上传原文件并读取可读文本正文；pdf/docx 等二进制文档正文由服务端提取。
+                        const { uploadMediaFile } = await import("@/services/file-storage");
+                        const uploaded = await uploadMediaFile(item.file, "file", onProgress);
+                        const readable = /\.(txt|md|markdown|csv|tsv|json|xml|html|htm|yaml|yml|toml|ini|sql|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|c|h|cpp|hpp|cs|php|sh|bash|zsh|css|scss|less|vue|svelte|swift|kt|lua|pl|r|dart)$/i.test(item.file.name);
+                        const content = readable ? await item.file.text() : "";
+                        addAsset({
+                            ...baseAsset,
+                            kind: "text",
+                            coverUrl: "",
+                            metadata: { source: "manual-batch", assetKind: uploadKind, fileName: item.file.name, mimeType: uploaded.mimeType || item.file.type, storageKey: uploaded.storageKey },
+                            data: { content },
+                        });
+                    }
                     setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "done", percent: 100 } : entry)));
                     succeeded++;
                 } catch (error) {
@@ -204,7 +267,7 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                     ref={inputRef}
                     type="file"
                     hidden
-                    accept="image/*"
+                    accept={UPLOAD_ACCEPT}
                     multiple
                     disabled={uploading}
                     onChange={(event) => {

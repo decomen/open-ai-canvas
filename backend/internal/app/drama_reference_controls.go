@@ -25,7 +25,7 @@ func (s *Service) editPipelineReference(project *model.Project, p *model.DramaPr
 	}
 	settings, meta := parseDramaSettings(p.SettingsJSON), parseDramaBibleMeta(p.BibleJSON)
 	getDraft := func(row model.DramaSegment) dramaSegmentDraft {
-		for _, draft := range buildDramaSegmentDrafts(settings, meta, shots, byID, []model.DramaSegment{row}) {
+		for _, draft := range s.buildDramaSegmentDrafts(settings, meta, shots, byID, []model.DramaSegment{row}) {
 			if draft.view.Index == row.SegmentIndex {
 				return draft
 			}

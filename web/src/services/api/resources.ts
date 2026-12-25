@@ -1,4 +1,5 @@
 import { getActiveUserScope } from "@/lib/user-scope";
+import { useUserStore } from "@/stores/use-user-store";
 import { workspaceApiPath } from "@/lib/workspace-routes";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { http, apiBaseURL, ApiError } from "@/services/api/request";
@@ -265,16 +266,21 @@ export function isResourceUrl(url?: string) {
     return path.startsWith(`${base}/resources/`) && path.endsWith("/file");
 }
 
-// 超过该阈值（与后端单请求 multipart 上限 50MB 一致）的本地媒体走分片上传，避免大视频导入失败。
-const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
+// 分片阈值与单文件上限都读取运行时配置 resourceUploadMB（后端同源），
+// 超过阈值的本地文件走分片上传，避免大视频单请求失败。
 const CHUNK_UPLOAD_RETRIES = 2;
+
+function configuredUploadMB() {
+    return Math.max(1, useUserStore.getState().runtimeLimits?.resourceUploadMB || 50);
+}
 
 export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "audio" | "file", meta?: ResourceUploadMeta, onProgress?: (uploadedBytes: number, totalBytes: number) => void): Promise<RemoteResource> {
     const name = meta?.fileName || (file instanceof File ? file.name : `${kind}.${extensionFromMime(file.type, kind)}`);
+    const uploadMB = configuredUploadMB();
     // 分片与 multipart 两条路径的失败都要归一成 ResourceUploadError，
     // 否则调用方只能靠文案猜测该重试还是该报错。
     try {
-        if (file.size > CHUNK_UPLOAD_THRESHOLD) {
+        if (file.size > uploadMB * 1024 * 1024) {
             const resource = await uploadFileInChunks(file, name, kind, meta, onProgress);
             resourceCache.set(resourceCacheKey(resource.id), resource);
             return resource;
@@ -301,7 +307,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
 }
 
 // 分片上传：POST 开始会话 → 逐片 PUT 原始二进制（每片 8MB）→ POST 合并落库。
-// 单请求体积小、可断点续传/失败重试；单文件不再受 50MB 限制（仅日/总量配额约束）。
+// 单请求体积小、可断点续传/失败重试；单文件上限与普通上传一致，按运行时配置 resourceUploadMB 读取。
 async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress?: (uploadedBytes: number, totalBytes: number) => void) {
     // 片级失败通常意味着会话过期/网络抖动：整体重开一次会话重传（整传重试）。
     for (let attempt = 0; attempt < CHUNK_UPLOAD_RETRIES; attempt++) {
@@ -350,9 +356,9 @@ function normalizeUploadError(error: unknown): ResourceUploadError {
     if (error instanceof ApiError) {
         const status = error.status;
         const permanent = status !== undefined && !error.retryable;
-        // 即使误超 50MB multipart 上限（后端 http.MaxBytesError），也给出可读中文而非英文裸错。
+        // 超过 multipart 上限（后端 http.MaxBytesError）时，按运行时配置给出可读中文而非英文裸错。
         if (status === 400 && /body too large|MaxBytes/i.test(error.message)) {
-            return new ResourceUploadError("文件过大，请使用小于 50MB 的文件或稍后重试", { status, permanent: true, cause: error });
+            return new ResourceUploadError(`文件过大，请使用小于 ${configuredUploadMB()}MB 的文件或稍后重试`, { status, permanent: true, cause: error });
         }
         if (status === 413) return new ResourceUploadError("文件过大，无法上传", { status, permanent: true, cause: error });
         return new ResourceUploadError(error.message || "上传失败", { status, permanent, cause: error });
@@ -637,4 +643,10 @@ function extensionFromMime(mimeType: string, kind: string) {
     if (mimeType.includes("mpeg")) return "mp3";
     if (mimeType.includes("wav")) return "wav";
     return kind === "image" ? "png" : "bin";
+}
+
+/** 读取已上传文档/代码资源提取出的文本（写作上下文、创作首页文档附件注入用）。 */
+export async function getResourceDocumentText(id: string) {
+    const data = await http.get<{ text: string }>(`/resources/${encodeURIComponent(id)}/document-text`);
+    return data.text;
 }

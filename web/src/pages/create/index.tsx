@@ -50,7 +50,7 @@ import { createPluginHostContext } from "@/services/plugin-host";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import {
     buildCreationMentionReferences,
-    expandCreationPrompt,
+    expandCreationPromptWithDocuments,
     reconcileCreationAttachmentLimit,
     reconcileCreationAttachmentLimits,
     removeCreationReferenceTokens,
@@ -915,6 +915,25 @@ export default function CreatePage() {
         setLibraryOpen(false);
     };
 
+    const addComposerFiles = async (files: File[]) => {
+        if (!requireCreationLogin() || busy || referenceReplacementBusy) return;
+        const accepted = files.filter((file) => creationFileAccepted(mode, file));
+        if (!accepted.length) {
+            toast.warning("不支持的文件格式：仅支持图片、视频、音频、文档、代码和 ZIP 压缩包（ZIP 请到项目素材区导入）");
+            return;
+        }
+        const settled = await Promise.allSettled(
+            accepted.map(async (file) => {
+                const { asset, attachment } = await uploadCreationAsset(file);
+                if (asset) addAsset(asset);
+                return attachment;
+            }),
+        );
+        const added = settled.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+        const failed = settled.filter((entry) => entry.status === "rejected").length;
+        if (added.length) setAttachments((current) => [...current, ...added]);
+        if (failed) toast.error(`有 ${failed} 个附件上传失败`);
+    };
     const addComposerReferences = async (drop: CreationReferenceDrop) => {
         if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceDropLock.current) return;
         const maxImages = mode === "video" ? videoReferenceLimits?.maxImages || 0 : maxReferences;
@@ -945,7 +964,9 @@ export default function CreatePage() {
                 return;
             }
             const files = drop.files.filter((file) => file.type.startsWith("image/"));
-            if (files.length !== drop.files.length) toast.warning("这里只能拖入图片文件");
+            // 非图片文件（视频/音频/文档/代码）走全量附件上传；图片沿用参考图逻辑。
+            const otherFiles = drop.files.filter((file) => !file.type.startsWith("image/"));
+            if (otherFiles.length) void addComposerFiles(otherFiles);
             // 逐张上传，先检查容量；多文件保留原始顺序，失败不阻止后续合法图片。
             for (const file of files) {
                 if (!active()) break;
@@ -1127,7 +1148,7 @@ export default function CreatePage() {
         try {
             skillExecution = await runtime.skillRuntime.prepare({
                 profile: "creation",
-                prompt: expandCreationPrompt(text, references, attachments),
+                prompt: await expandCreationPromptWithDocuments(text, references, attachments),
                 skills: skillReferences,
                 selectedSkillIds: skillReferences.map((skill) => skill.skillId),
             });

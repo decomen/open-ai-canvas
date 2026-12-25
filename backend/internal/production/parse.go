@@ -182,7 +182,9 @@ type ScriptShot struct {
 	ShotSize        string  `json:"shotSize"`
 	Camera          string  `json:"camera"`
 	DurationSeconds float64 `json:"durationSeconds"`
-	ImagePrompt     string  `json:"imagePrompt"`
+	// Subtitle 是知识视频脚本里的屏幕字幕文本（与口播/旁白分开记录）。
+	Subtitle    string `json:"subtitle,omitempty"`
+	ImagePrompt string `json:"imagePrompt"`
 	VideoPrompt     string  `json:"videoPrompt"`
 	SourceQuote     string  `json:"sourceQuote"`
 	Transition      string  `json:"transition"`
@@ -609,6 +611,7 @@ func normalizeScriptShot(shot *ScriptShot) bool {
 	shot.Action = strings.TrimSpace(shot.Action)
 	shot.Dialogue = strings.TrimSpace(shot.Dialogue)
 	shot.Speaker = strings.TrimSpace(shot.Speaker)
+	shot.Subtitle = strings.TrimSpace(shot.Subtitle)
 	if shot.ImagePrompt == "" && shot.Action == "" && shot.Dialogue == "" && shot.VideoPrompt == "" {
 		return false
 	}

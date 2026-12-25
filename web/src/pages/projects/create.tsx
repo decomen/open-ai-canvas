@@ -46,6 +46,7 @@ import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField } from "./s
 import { DramaSoundField, WorldNotesField } from "./drama-shared";
 import { EpisodeDurationInput, StoryboardRules } from "./storyboard-rules";
 import { DramaStylePicker } from "./style-picker";
+import { GenrePicker } from "@/components/projects/genre-picker";
 import { ChapterPickList } from "./chapter-pick-list";
 import "./drama.css";
 
@@ -140,6 +141,9 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const [aspectRatio, setAspectRatio] = useState(draft?.settings.aspectRatio ?? "9:16");
     const [episodeSeconds, setEpisodeSeconds] = useState(initial.episodeSeconds);
     const [styleId, setStyleId] = useState(() => (draft?.form.styleId && findDramaStyle(draft.form.styleId) ? draft.form.styleId : DEFAULT_DRAMA_STYLE_ID));
+    const [genreId, setGenreId] = useState(() => draft?.settings.genreId || "");
+    const [customStyleName, setCustomStyleName] = useState("");
+    const [customStylePrompt, setCustomStylePrompt] = useState("");
     const [language, setLanguage] = useState(draft?.settings.language ?? LANGUAGES[0]);
     const [reviewMode, setReviewMode] = useState<DramaReviewMode>(initial.reviewMode);
     const [mediaMode, setMediaMode] = useState<DramaMediaMode>(initial.mediaMode);
@@ -190,8 +194,9 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
     const settings = {
         aspectRatio,
         episodeSeconds,
-        stylePrompt: style?.prompt || "",
-        styleName: style?.name || "",
+        stylePrompt: customStylePrompt.trim() || style?.prompt || "",
+        styleName: customStyleName.trim() || style?.name || "",
+        ...(genreId ? { genreId, mode: "knowledge" as const } : {}),
         language,
         reviewMode,
         mediaMode,
@@ -604,7 +609,26 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             ) : null}
                         </div>
                     </section>
+                    <GenrePicker
+                        value={genreId}
+                        onChange={setGenreId}
+                        disabled={create.isPending}
+                        onDefaultStyle={(style) => {
+                            if (findDramaStyle(style.id)) setStyleId(style.id);
+                        }}
+                    />
                     <DramaStylePicker value={styleId} onChange={setStyleId} disabled={create.isPending} />
+                    <div className="grid gap-2 sm:grid-cols-[220px_1fr]">
+                        <Input placeholder="自定义风格名称（可选，≤60 字）" maxLength={60} value={customStyleName} disabled={create.isPending} onChange={(event) => setCustomStyleName(event.target.value)} />
+                        <Input.TextArea
+                            placeholder="自定义风格提示词（可选，≤1200 字；填写后覆盖所选预设风格）"
+                            maxLength={1200}
+                            autoSize={{ minRows: 1, maxRows: 3 }}
+                            value={customStylePrompt}
+                            disabled={create.isPending}
+                            onChange={(event) => setCustomStylePrompt(event.target.value)}
+                        />
+                    </div>
                     <section>
                         <div className="drama-section-title">
                             <h2>文字步骤</h2>

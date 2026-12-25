@@ -2,6 +2,7 @@ import { translate } from "@/i18n";
 import { buildSkillMentionReferences } from "@/services/skill-runtime";
 import { canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { Skill } from "@/services/api/skills";
+import { getResourceDocumentText, resourceIdFromStorageKey } from "@/services/api/resources";
 import { creationAttachmentKind, type CreationAttachment } from "./creation-assets";
 
 export type CreationReference = CanvasResourceReference & {
@@ -110,6 +111,28 @@ export function expandCreationPrompt(prompt: string, references: CreationReferen
 
     if (mediaMappings.length) contexts.push(`【资源对应关系】\n${mediaMappings.join("\n")}`);
     return [...contexts, `【创作要求】\n${visiblePrompt}`].filter(Boolean).join("\n\n");
+}
+
+/**
+ * 在 expandCreationPrompt 基础上读取文档/代码附件的服务端提取文本并注入提示词（总预算 12000 字）。
+ * 未提取到文本的文档跳过，不阻断发送。
+ */
+export async function expandCreationPromptWithDocuments(prompt: string, references: CreationReference[], attachments: CreationAttachment[] = []) {
+    const base = expandCreationPrompt(prompt, references, attachments);
+    const documents: string[] = [];
+    for (const attachment of attachments) {
+        if (creationAttachmentKind(attachment) !== "file") continue;
+        const resourceId = resourceIdFromStorageKey(attachment.storageKey);
+        if (!resourceId) continue;
+        try {
+            const text = (await getResourceDocumentText(resourceId)).trim();
+            if (text) documents.push(`《${attachment.name || "文档"}》\n${text.slice(0, 8000)}`);
+        } catch {
+            // 文档尚未提取文本（如扫描件）时跳过，保持原有附件引用。
+        }
+    }
+    if (!documents.length) return base;
+    return [`【参考文档】\n${documents.join("\n\n").slice(0, 12000)}`, base].filter(Boolean).join("\n\n");
 }
 
 function attachmentReference(attachment: CreationAttachment, index: number): CreationReference {

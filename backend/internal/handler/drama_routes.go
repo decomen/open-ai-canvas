@@ -449,4 +449,5 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		return svc.RegenerateDramaCast(userID, c.Param("id"), c.Param("castId"), req.RestyleSegments)
 	}))
+	registerKnowledgeVideoRoutes(r, svc)
 }

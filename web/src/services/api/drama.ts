@@ -134,6 +134,11 @@ export type DramaSettings = {
     models: DramaModels;
     /** 各文字阶段独立的思考意图；缺省按对应模型默认值执行。 */
     textThinking?: DramaTextThinking;
+    /** 知识视频模式：内容题材快照（genreId/genreName/genrePrompt）与制作模式（knowledge 为知识视频）。 */
+    genreId?: string;
+    genreName?: string;
+    genrePrompt?: string;
+    mode?: "drama" | "knowledge";
     /** 每段最多随请求发送的图片数，0 为按视频模型上限。 */
     referenceLimit: number;
     /** 小说分集方式：chapter 每 chaptersPerEpisode 章一集，auto 由模型规划；空表示早期作品没有记录。分集完成后不能修改。 */
@@ -310,6 +315,7 @@ export type DramaShot = {
     imagePrompt: string;
     videoPrompt: string;
     sourceQuote: string;
+    subtitle?: string;
 };
 
 export type DramaEpisode = {
@@ -973,4 +979,265 @@ export function adoptDramaSegmentVideo(projectId: string, episodeId: string, seg
 /** 把本段已有的视频版本设为当前播放版本；不新建版本、不级联后续段、不重新生成。 */
 export function restoreDramaSegmentTake(projectId: string, episodeId: string, segmentIndex: number, input: { takeId: string; expectedRevision?: number }) {
     return http.put<DramaSegmentAdoptResult>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/segments/${segmentIndex}/current-take`, input, { timeout: 300_000 });
+}
+
+// ─── 知识视频模式：分集素材绑定与项目 ZIP 导入 ───
+
+export type EpisodeAssetRole = "reference" | "footage" | "context" | "audio";
+
+export type EpisodeAssetTimeRange = { startMs: number; endMs: number };
+
+export type EpisodeAssetView = {
+    id: string;
+    episodeId: string;
+    resourceId: string;
+    assetId?: string;
+    role: EpisodeAssetRole;
+    name: string;
+    folderPath: string;
+    timeRanges: EpisodeAssetTimeRange[];
+    position: number;
+    resourceKind?: string;
+    mimeType?: string;
+    missing: boolean;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type CreateEpisodeAssetInput = {
+    resourceId: string;
+    assetId?: string;
+    role: EpisodeAssetRole;
+    name?: string;
+    folderPath?: string;
+    timeRanges?: EpisodeAssetTimeRange[];
+};
+
+export type UpdateEpisodeAssetInput = {
+    role?: EpisodeAssetRole;
+    name?: string;
+    folderPath?: string;
+    timeRanges?: EpisodeAssetTimeRange[];
+    position?: number;
+};
+
+export function listEpisodeAssets(projectId: string, episodeId: string, signal?: AbortSignal) {
+    return http.get<EpisodeAssetView[]>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/assets`, { signal });
+}
+
+export function createEpisodeAsset(projectId: string, episodeId: string, input: CreateEpisodeAssetInput) {
+    return http.post<EpisodeAssetView>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/assets`, input);
+}
+
+export function updateEpisodeAsset(projectId: string, episodeId: string, assetId: string, input: UpdateEpisodeAssetInput) {
+    return http.patch<EpisodeAssetView>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/assets/${encodeURIComponent(assetId)}`, input);
+}
+
+export function deleteEpisodeAsset(projectId: string, episodeId: string, assetId: string) {
+    return http.delete<{ deleted: boolean }>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/assets/${encodeURIComponent(assetId)}`);
+}
+
+export type ProjectZipImportItem = {
+    path: string;
+    status: "imported" | "skipped" | "failed";
+    resourceId?: string;
+    category?: string;
+    role?: string;
+    error?: string;
+};
+
+export type ProjectZipImportResult = {
+    imported: number;
+    skipped: number;
+    failed: number;
+    items: ProjectZipImportItem[];
+};
+
+/** 上传 ZIP 导入项目素材库或指定分集（target=project 或 episode:<episodeId>）。 */
+export function importDramaZip(projectId: string, file: File, target: string, role: EpisodeAssetRole, onProgress?: (percent: number) => void) {
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+    return http.post<ProjectZipImportResult>(`${base(projectId)}/import-zip`, formData, {
+        params: compactApiParams({ target, role }),
+        timeout: 30 * 60_000,
+        onUploadProgress: onProgress ? ({ loaded, total }) => onProgress(total ? Math.round(Math.min(1, loaded / total) * 100) : 0) : undefined,
+    });
+}
+
+// ─── 知识视频模式：题材、脚本导入、合规、口播与字幕 ───
+
+export type KnowledgeGenre = {
+    id: string;
+    userId?: string;
+    name: string;
+    description: string;
+    planRules: string;
+    writeRules: string;
+    narrationTemplate: string;
+    defaultStyleId: string;
+    complianceProfile?: Record<string, unknown>;
+    keywords: string[];
+    builtin: boolean;
+    editable: boolean;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type KnowledgeGenreInput = {
+    name: string;
+    description?: string;
+    planRules?: string;
+    writeRules?: string;
+    narrationTemplate?: string;
+    defaultStyleId?: string;
+    complianceProfile?: Record<string, unknown>;
+    keywords?: string[];
+};
+
+export function listKnowledgeGenres(signal?: AbortSignal) {
+    return http.get<KnowledgeGenre[]>("/knowledge/genres", { signal });
+}
+
+export function createKnowledgeGenre(input: KnowledgeGenreInput) {
+    return http.post<KnowledgeGenre>("/knowledge/genres", input);
+}
+
+export function updateKnowledgeGenre(genreId: string, input: KnowledgeGenreInput) {
+    return http.patch<KnowledgeGenre>(`/knowledge/genres/${encodeURIComponent(genreId)}`, input);
+}
+
+export function deleteKnowledgeGenre(genreId: string) {
+    return http.delete<{ deleted: boolean }>(`/knowledge/genres/${encodeURIComponent(genreId)}`);
+}
+
+export type KnowledgeScriptAssetMatch = {
+    asset: string;
+    shots: string[];
+    status: "matched" | "pending";
+    resourceId?: string;
+    episodeAssetId?: string;
+    name?: string;
+    note?: string;
+};
+
+export type KnowledgeScriptImportResult = {
+    mode: "preview" | "imported";
+    episodeId?: string;
+    title: string;
+    durationMs: number;
+    shotCount: number;
+    shots: Array<{ sourceNumber?: string; segment?: string; action?: string; imagePrompt?: string; dialogue?: string; speaker?: string; subtitle?: string; durationSeconds: number }>;
+    shotPrompts: Array<{ shotNumber: string; title: string; prompt: string; notes?: string[] }>;
+    assetMatches: KnowledgeScriptAssetMatch[];
+    pendingAssets: Array<{ shots: string[]; content: string; source?: string }>;
+    narration: string;
+    complianceCandidates: string[];
+    warnings: string[];
+};
+
+export function importDramaScript(projectId: string, input: { content: string; fileName?: string; confirm: boolean; episodeId?: string; title?: string }) {
+    return http.post<KnowledgeScriptImportResult>(`${base(projectId)}/import-script`, input, { timeout: 120_000 });
+}
+
+export type ComplianceHit = {
+    ruleId: string;
+    ruleName: string;
+    level: "block" | "warn";
+    matched: string;
+    position: number;
+    context: string;
+    suggestion: string;
+    scope: string;
+};
+
+export type ComplianceRule = {
+    id: string;
+    userId?: string;
+    name: string;
+    matchType: "keyword" | "regex";
+    pattern: string;
+    level: "block" | "warn";
+    suggestion: string;
+    scope: string;
+    enabled: boolean;
+    builtin: boolean;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type ComplianceRuleInput = {
+    name: string;
+    matchType: "keyword" | "regex";
+    pattern: string;
+    level: "block" | "warn";
+    suggestion?: string;
+    scope?: string;
+    enabled?: boolean;
+};
+
+export type ComplianceCheckResult = {
+    status: "passed" | "warn" | "block";
+    hits: ComplianceHit[];
+    scope: string;
+    checkedAt: string;
+    episodeId?: string;
+};
+
+export type EpisodeCompliance = {
+    status: "unchecked" | "passed" | "warn" | "block";
+    hits: ComplianceHit[];
+    checkedAt?: string;
+    scope?: string;
+    tailTemplate: string;
+    history: Array<{ id: string; scope: string; status: string; hits: ComplianceHit[]; checkedAt: string }>;
+};
+
+export function listComplianceRules(signal?: AbortSignal) {
+    return http.get<ComplianceRule[]>("/knowledge/compliance/rules", { signal });
+}
+
+export function createComplianceRule(input: ComplianceRuleInput) {
+    return http.post<ComplianceRule>("/knowledge/compliance/rules", input);
+}
+
+export function updateComplianceRule(ruleId: string, input: ComplianceRuleInput) {
+    return http.patch<ComplianceRule>(`/knowledge/compliance/rules/${encodeURIComponent(ruleId)}`, input);
+}
+
+export function deleteComplianceRule(ruleId: string) {
+    return http.delete<{ deleted: boolean }>(`/knowledge/compliance/rules/${encodeURIComponent(ruleId)}`);
+}
+
+export function checkEpisodeCompliance(projectId: string, episodeId: string, scope: "script" | "narration" | "subtitle" | "all" = "all") {
+    return http.post<ComplianceCheckResult>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/compliance/check`, { scope });
+}
+
+export function getEpisodeCompliance(projectId: string, episodeId: string, signal?: AbortSignal) {
+    return http.get<EpisodeCompliance>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/compliance`, { signal });
+}
+
+export type EpisodeNarration = { text: string; wordCount: number; updatedAt?: string };
+export type EpisodeSubtitles = { srt: string; source: string; segments: number; warning?: string };
+
+export function getEpisodeNarration(projectId: string, episodeId: string, signal?: AbortSignal) {
+    return http.get<EpisodeNarration>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/narration`, { signal });
+}
+
+export function saveEpisodeNarration(projectId: string, episodeId: string, text: string) {
+    return http.put<EpisodeNarration>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/narration`, { text });
+}
+
+export function getEpisodeSubtitles(projectId: string, episodeId: string, signal?: AbortSignal) {
+    return http.get<EpisodeSubtitles>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/subtitles`, { signal });
+}
+
+export function generateEpisodeSubtitles(projectId: string, episodeId: string) {
+    return http.post<EpisodeSubtitles>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/subtitles/generate`, undefined);
+}
+
+export type NarrationGeneration = { taskId: string; prompt: string };
+
+/** 创建文本任务生成口播稿（按题材规则/分镜/参考文档）；结果由前端轮询任务后保存。 */
+export function generateEpisodeNarration(projectId: string, episodeId: string) {
+    return http.post<NarrationGeneration>(`${base(projectId)}/episodes/${encodeURIComponent(episodeId)}/narration/generate`, undefined);
 }

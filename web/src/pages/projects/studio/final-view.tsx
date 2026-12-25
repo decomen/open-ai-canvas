@@ -10,7 +10,7 @@ import { needsCutMixdown } from "@/lib/drama/cut-audio";
 import { assertCurrentUserSession } from "@/lib/user-scope";
 import { downloadCutFile, importCutFile } from "@/services/drama-cut-media";
 import type { CutRenderProgress } from "@/services/drama-cut-render";
-import { saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
+import { checkEpisodeCompliance, saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
 import { uploadResourceFile } from "@/services/api/resources";
 import { downloadResource, formatClock, MediaThumb, useResourceMediaUrl } from "../drama-shared";
 import { JianyingDraftPanel } from "./asset-transfer";
@@ -172,6 +172,13 @@ export function FinalView({
     function exportCut(format: "mp4" | "timeline" | "storyboard") {
         void runTask("正在准备本机导出…", async (signal, report) => {
             const fileBase = `${title}-第${episode.number}集`;
+            // 成片前合规检查：阻断级命中阻止导出，告警级提示并继续（检查结果由服务端记录）。
+            const compliance = await checkEpisodeCompliance(projectId, episode.id, "all");
+            if (compliance.status === "block") {
+                const hit = compliance.hits.find((item) => item.level === "block");
+                throw new Error(`合规检查未通过：${hit ? `${hit.ruleName}「${hit.matched}」` : "命中阻断级规则"}，请修改字幕或口播稿后再导出`);
+            }
+            if (compliance.status === "warn") void message.warning("合规检查有告警命中，请确认内容后继续导出");
             if (format === "timeline") {
                 const { createTimelineStudioProject, hasPartialAudioFade } = await import("@/services/drama-timeline-studio");
                 const blob = await createTimelineStudioProject(cut, editor.key, aspectRatio, signal, report);

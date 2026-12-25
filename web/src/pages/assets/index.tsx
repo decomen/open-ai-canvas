@@ -21,6 +21,8 @@ import { assetGridCardMinWidth, type AssetGridDensity, assetGridDensityOptions, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Popconfirm, Button, Checkbox, Dropdown, Input, Modal, Space, Tag, Typography, Progress } from "antd";
+import { ZipImportDialog } from "@/components/assets/zip-import-dialog";
+import { listDramas } from "@/services/api/drama";
 import { createOfficialAssetRecommendation } from "@/services/api/official-asset-recommendations";
 import { ensureAssetAvailableForRecommendation } from "@/services/user-data-sync";
 import { useNavigate } from "react-router";
@@ -60,6 +62,14 @@ type AssetFormValues = {
 
 type ImageDraft = ImageAsset["data"] | null;
 
+type AssetKindFilter = AssetKind | "document" | "code" | "all";
+
+/** 文档/代码素材在素材库按文本类展示，筛选项通过 metadata.assetKind 区分原始上传类型。 */
+function uploadKindOfAsset(asset: { kind: string; metadata?: Record<string, unknown> }) {
+    const raw = asset.metadata?.assetKind;
+    return asset.kind === "text" && typeof raw === "string" && raw ? raw : asset.kind;
+}
+
 const kindOptions = [
     {
         get label() {
@@ -72,6 +82,18 @@ const kindOptions = [
             return translate("library.assets.kind.text");
         },
         value: "text",
+    },
+    {
+        get label() {
+            return translate("library.assets.kind.document");
+        },
+        value: "document",
+    },
+    {
+        get label() {
+            return translate("library.assets.kind.code");
+        },
+        value: "code",
     },
     {
         get label() {
@@ -152,7 +174,7 @@ export default function AssetsPage() {
     useArkLibraryReconcile(arkQuery.data);
     const [viewMode, setViewMode] = useState<"library" | "trash">("library");
     const [keyword, setKeyword] = useState("");
-    const [kindFilter, setKindFilter] = useState<AssetKind | "all">("all");
+    const [kindFilter, setKindFilter] = useState<AssetKindFilter>("all");
     const [categoryFilter, setCategoryFilter] = useState<AssetCategory | "all">("all");
     const [folderFilter, setFolderFilter] = useState<AssetFolderFilter>("all");
     const [page, setPage] = useState(1);
@@ -172,6 +194,20 @@ export default function AssetsPage() {
     const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
     const [batchArchiveOpen, setBatchArchiveOpen] = useState(false);
     const [batchUploadOpen, setBatchUploadOpen] = useState(false);
+    const [zipPickerOpen, setZipPickerOpen] = useState(false);
+    const [zipDialogOpen, setZipDialogOpen] = useState(false);
+    const [zipProjectId, setZipProjectId] = useState("");
+    const [zipDramaOptions, setZipDramaOptions] = useState<Array<{ value: string; label: string }>>([]);
+    const openZipPicker = async () => {
+        setZipProjectId("");
+        setZipPickerOpen(true);
+        try {
+            const page = await listDramas({ page: 1, pageSize: 100 });
+            setZipDramaOptions(page.items.map((item) => ({ value: item.project.id, label: item.project.name })));
+        } catch {
+            setZipDramaOptions([]);
+        }
+    };
     const [folderEditor, setFolderEditor] = useState<AssetFolder | "new" | null>(null);
     const [folderName, setFolderName] = useState("");
     const [folderSaving, setFolderSaving] = useState(false);
@@ -205,7 +241,7 @@ export default function AssetsPage() {
     const filteredAssets = useMemo(() => {
         const query = keyword.trim().toLowerCase();
         return validAssets.filter((asset) => {
-            if (kindFilter !== "all" && asset.kind !== kindFilter) return false;
+            if (kindFilter !== "all" && uploadKindOfAsset(asset) !== kindFilter) return false;
             if (categoryFilter !== "all" && (asset.category || "other") !== categoryFilter) return false;
             if (folderFilter === "uncategorized" && asset.folderId) return false;
             if (folderFilter !== "all" && folderFilter !== "uncategorized" && asset.folderId !== folderFilter) return false;
@@ -249,10 +285,21 @@ export default function AssetsPage() {
     const allFilteredSelected = visibleAssetIds.length > 0 && visibleAssetIds.every((id) => selectedIds.includes(id));
     const selectionMode = selecting || selectedIds.length > 0;
     const totalAssets = useRemotePage ? remoteTotal : filteredAssets.length;
-    const kindCounts = useMemo(
-        () => assetCountMap(kindOptions, useRemotePage ? assetPageQuery.data?.kindCounts : undefined, viewMode === "trash" ? trashAssets : activeAssets, (asset) => asset.kind),
-        [activeAssets, assetPageQuery.data?.kindCounts, trashAssets, useRemotePage, viewMode],
-    );
+    const kindCounts = useMemo(() => {
+        const sourceAssets = viewMode === "trash" ? trashAssets : activeAssets;
+        const counts = assetCountMap(kindOptions, useRemotePage ? assetPageQuery.data?.kindCounts : undefined, sourceAssets, uploadKindOfAsset);
+        if (useRemotePage && assetPageQuery.data?.kindCounts) {
+            // 后端 facets 按存储 kind 统计（文档/代码存为 text），这两个子类型用本地当前列表补计。
+            for (const uploadKind of ["document", "code"]) {
+                counts.set(uploadKind, sourceAssets.filter((asset) => uploadKindOfAsset(asset) === uploadKind).length);
+            }
+            counts.set(
+                "all",
+                kindOptions.reduce((sum, item) => (item.value === "all" ? sum : sum + (counts.get(item.value) || 0)), 0),
+            );
+        }
+        return counts;
+    }, [activeAssets, assetPageQuery.data?.kindCounts, trashAssets, useRemotePage, viewMode]);
     const categoryCounts = useMemo(
         () => assetCountMap(categoryOptions, useRemotePage ? assetPageQuery.data?.categoryCounts : undefined, viewMode === "trash" ? trashAssets : activeAssets, (asset) => asset.category || "other"),
         [activeAssets, assetPageQuery.data?.categoryCounts, trashAssets, useRemotePage, viewMode],
@@ -747,6 +794,9 @@ export default function AssetsPage() {
                                     <Button icon={<Images />} onClick={() => setBatchUploadOpen(true)}>
                                         {t("library.assets.page.uploadImages")}
                                     </Button>
+                                    <Button icon={<FileUp />} onClick={() => void openZipPicker()}>
+                                        ZIP 导入
+                                    </Button>
                                     {arkEnabled ? (
                                         <Button icon={<ShieldCheck />} onClick={() => navigate("/settings?section=ark-assets")}>
                                             {t("library.assets.page.ark")}
@@ -825,7 +875,7 @@ export default function AssetsPage() {
                                     counts={kindCounts}
                                     onChange={(value) => {
                                         setViewMode("library");
-                                        setKindFilter(value as AssetKind | "all");
+                                        setKindFilter(value as AssetKindFilter);
                                         setPage(1);
                                     }}
                                 />
@@ -1342,6 +1392,26 @@ export default function AssetsPage() {
                 {t("library.assets.delete.batchConfirm", { count: selectedIds.length })}
             </Modal>
             {teamsEnabled && teamShareIds ? <TeamAssetShareModal key={userId} assetIds={teamShareIds} onClose={() => setTeamShareIds(null)} /> : null}
+            <Modal
+                className="library-modal"
+                title="ZIP 导入到作品素材"
+                open={zipPickerOpen}
+                onCancel={() => setZipPickerOpen(false)}
+                onOk={() => {
+                    if (!zipProjectId) return;
+                    setZipPickerOpen(false);
+                    setZipDialogOpen(true);
+                }}
+                okText="下一步"
+                cancelText={t("common.cancel")}
+                okButtonProps={{ disabled: !zipProjectId }}
+            >
+                <div className="space-y-2 text-sm">
+                    <div className="text-foreground/65">选择要导入素材的作品；解压后的文件进入作品资源库，可在分集素材面板绑定到分集。</div>
+                    <Select className="w-full" value={zipProjectId} options={zipDramaOptions} onChange={(value) => setZipProjectId(value)} />
+                </div>
+            </Modal>
+            {zipDialogOpen && zipProjectId ? <ZipImportDialog open={zipDialogOpen} projectId={zipProjectId} onClose={() => setZipDialogOpen(false)} /> : null}
         </>
     );
 }

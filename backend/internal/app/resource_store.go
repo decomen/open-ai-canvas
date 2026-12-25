@@ -58,6 +58,12 @@ func (s *Service) uploadResource(userID string, header *multipart.FileHeader, ki
 	if err != nil {
 		return nil, err
 	}
+	// 用户上传走统一白名单；系统内置资产（live2d 等 forceLocal）不受用户格式限制。
+	if !forceLocal {
+		if err := validateUploadFileType(header.Filename, mimeType); err != nil {
+			return nil, err
+		}
+	}
 	if !(forceLocal && (kind == "live2d" || kind == "agent-avatar-bundle")) {
 		kind = uploadedResourceKind(mimeType)
 	}
@@ -122,6 +128,11 @@ func (s *Service) uploadResourceFileMode(userID, reservationID, fileName string,
 	mimeType, err := detectUploadedMimeType(file)
 	if err != nil {
 		return nil, err
+	}
+	if !generated {
+		if err := validateUploadFileType(fileName, mimeType); err != nil {
+			return nil, err
+		}
 	}
 	kind = uploadedResourceKind(mimeType)
 	if existing != nil {
@@ -366,7 +377,13 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		return nil, false, err
 	}
 	var etag string
-	etag, err = writeObject(&resource, fileName, body)
+	var documentData *limitedBuffer
+	var bodyReader io.Reader = body
+	if kind == "file" && isExtractableDocument(fileName) {
+		documentData = &limitedBuffer{limit: maxDocumentInputBytes}
+		bodyReader = io.TeeReader(body, documentData)
+	}
+	etag, err = writeObject(&resource, fileName, bodyReader)
 	resource.UpdatedAt = time.Now()
 	if err != nil {
 		err = &resourceObjectWriteError{provider: resource.Provider, err: err}
@@ -395,6 +412,9 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 			return nil, true, errors.Join(err, cleanupErr, fmt.Errorf("记录资源失败状态失败：%w", statusErr))
 		}
 		return nil, true, errors.Join(err, fmt.Errorf("清理已上传资源对象失败：%w", cleanupErr))
+	}
+	if documentData != nil && !documentData.overflow {
+		s.saveExtractedDocumentText(&resource, fileName, documentData.buf.Bytes())
 	}
 	s.recordActivity(userID, "resource", 1)
 	if transcodeErr := s.maybeStartPlaybackTranscode(&resource); transcodeErr != nil {

@@ -63,6 +63,10 @@ type SegmentPromptInput struct {
 	CameraMotion int
 	// MaxChars 是撰写正文的目标字符数上限（视频模型上限扣除系统追加的参考图说明与余量）；0 表示不限。
 	MaxChars int
+	// GenrePrompt 是题材规则快照（知识视频模式）；为空时提示词保持原行为。
+	GenrePrompt string
+	// StyleLockedReference 表示本段带有分集级参考图锁风格：画风以参考图为准。
+	StyleLockedReference bool
 }
 
 const (
@@ -234,6 +238,12 @@ func writeSegmentVisualSection(b *strings.Builder, in SegmentPromptInput, style,
 	}
 	if in.WorldDirection != "" {
 		b.WriteString("【作品世界锚卡】\n" + in.WorldDirection + "\n")
+	}
+	if rules := strings.TrimSpace(in.GenrePrompt); rules != "" {
+		b.WriteString("【题材规则】\n" + rules + "\n")
+	}
+	if in.StyleLockedReference {
+		b.WriteString("【锁风格】本段附带分集参考图，画风以参考图为准：优先保持参考图的色彩、笔触、材质与光线气质，风格提示词仅作补充。\n")
 	}
 	writeSegmentImageReferences(b, in.References)
 }

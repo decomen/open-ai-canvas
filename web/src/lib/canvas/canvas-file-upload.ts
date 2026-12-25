@@ -1,17 +1,75 @@
 import { fitImageNodeSize, fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { UPLOAD_ACCEPT, uploadCategoryForFile, uploadFileExtension, uploadRejectionMessage } from "@/lib/upload-policy";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "@/types/canvas";
 
-export const CANVAS_UPLOAD_ACCEPT = "image/*,video/*,audio/*,.mp3,.wav,text/plain,text/markdown,.txt,.md,.markdown";
+export const CANVAS_UPLOAD_ACCEPT = UPLOAD_ACCEPT;
+
+// 可直接在浏览器读取正文的文本扩展名；pdf/docx 等二进制文档只上传原文件，正文由服务端提取。
+const READABLE_TEXT_EXTENSIONS = new Set([
+    ".txt",
+    ".md",
+    ".markdown",
+    ".csv",
+    ".tsv",
+    ".json",
+    ".xml",
+    ".html",
+    ".htm",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".sql",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".py",
+    ".rb",
+    ".go",
+    ".rs",
+    ".java",
+    ".c",
+    ".h",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".php",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".css",
+    ".scss",
+    ".less",
+    ".vue",
+    ".svelte",
+    ".swift",
+    ".kt",
+    ".kts",
+    ".lua",
+    ".pl",
+    ".r",
+    ".dart",
+]);
+
 export function isTextUploadFile(file: Pick<File, "name" | "type">) {
-    return /\.(txt|md|markdown)$/i.test(file.name) || file.type === "text/plain" || file.type === "text/markdown";
+    const category = uploadCategoryForFile(file);
+    if (category === "code") return true;
+    if (category !== "document") return false;
+    return READABLE_TEXT_EXTENSIONS.has(uploadFileExtension(file.name));
 }
+
 export function uploadNodeType(file: Pick<File, "name" | "type">) {
     if (file.type.startsWith("image/")) return CanvasNodeType.Image;
     if (file.type.startsWith("video/")) return CanvasNodeType.Video;
     if (file.type.startsWith("audio/") || /\.(mp3|wav)$/i.test(file.name)) return CanvasNodeType.Audio;
-    if (isTextUploadFile(file)) return CanvasNodeType.Text;
+    const category = uploadCategoryForFile(file);
+    if (category === "zip") return null;
+    if (isTextUploadFile(file) || category === "document" || category === "code") return CanvasNodeType.Text;
     return null;
 }
 export function uploadPercent(loaded: number, total: number): number | undefined {
@@ -37,7 +95,7 @@ export function uploadPreviewClarity(percent?: number) {
 
 export async function createFileUploadPlaceholder(id: string, file: File, position: Position) {
     const type = uploadNodeType(file);
-    if (!type) throw new Error("请选择图片、视频、音频或 TXT / Markdown 文件");
+    if (!type) throw new Error(uploadCategoryForFile(file) === "zip" ? "ZIP 压缩包请在项目素材区导入解压" : uploadRejectionMessage(file));
     if (type === CanvasNodeType.Image) return createImageUploadPlaceholder(id, file, position, await readUploadImageSize(file));
     const size = type === CanvasNodeType.Video ? fitNodeSize(...(await readUploadVideoSize(file))) : NODE_DEFAULT_SIZE[type];
     return {

@@ -79,6 +79,12 @@ func (s *Service) prepareDramaSettings(userID string, row *model.DramaProduction
 	if next.SoundMode == "" {
 		next.SoundMode = current.SoundMode
 	}
+	// 题材：请求未带 genreId 时保留当前题材（兼容旧客户端）；带 genreId 时刷新快照，题材缺失回退默认。
+	if strings.TrimSpace(next.GenreID) == "" && strings.TrimSpace(current.GenreID) != "" {
+		next.GenreID, next.GenreName, next.GenrePrompt = current.GenreID, current.GenreName, current.GenrePrompt
+	} else {
+		s.applyDramaGenre(userID, &next)
+	}
 	if next.NovelDialogueMode != production.NovelDialogueVerbatim && next.NovelDialogueMode != production.NovelDialogueAdapted {
 		return next, BadAuthRequest("小说对白模式仅支持原文摘句或有出处的口语化改编")
 	}

@@ -55,6 +55,7 @@ import { promptReady, segmentState } from "./studio/segment-parts";
 import { Storyboard, type EpisodeEmpty } from "./studio/storyboard";
 import { ProjectAssetAudit } from "./studio/project-asset-audit";
 import { StudioInspector } from "./studio/studio-inspector";
+import { KnowledgeVideoPanel } from "./studio/knowledge-video-panel";
 import { PipelineBoard } from "./studio/pipeline-board";
 import { BatchSettings } from "./studio/batch-settings";
 import { StudioModelMenu } from "./studio/studio-model-menu";
@@ -1148,24 +1149,27 @@ export default function DramaStudioPage() {
                                         )}
                                     </>
                                 ) : tab === "script" ? (
-                                    <ScriptView
-                                        projectId={projectId}
-                                        detail={detail}
-                                        storyboard={production.settings.storyboard}
-                                        currentId={currentShot?.id || ""}
-                                        busy={busy}
-                                        onCurrent={(id) => setParams({ shot: id })}
-                                        onRescript={() => (detail.episode.passthrough ? rescript.mutate() : episodeRow && setRewriting({ episode: episodeRow, scope: "storyboard_and_prompts" }))}
-                                        onPatchShot={(shot, patch) => patchShot.mutate({ shot, patch })}
-                                        onInsertShot={(shot, position) => insertShot.mutate({ shot, position })}
-                                        onDeleteShot={deleteShot}
-                                        onDiscussShot={discussShot}
-                                        onSourceSaved={(again) => {
-                                            invalidate(episodeId);
-                                            if (again) rescript.mutate();
-                                        }}
-                                        empty={episodeEmpty}
-                                    />
+                                    <>
+                                        <ScriptView
+                                            projectId={projectId}
+                                            detail={detail}
+                                            storyboard={production.settings.storyboard}
+                                            currentId={currentShot?.id || ""}
+                                            busy={busy}
+                                            onCurrent={(id) => setParams({ shot: id })}
+                                            onRescript={() => (detail.episode.passthrough ? rescript.mutate() : episodeRow && setRewriting({ episode: episodeRow, scope: "storyboard_and_prompts" }))}
+                                            onPatchShot={(shot, patch) => patchShot.mutate({ shot, patch })}
+                                            onInsertShot={(shot, position) => insertShot.mutate({ shot, position })}
+                                            onDeleteShot={deleteShot}
+                                            onDiscussShot={discussShot}
+                                            onSourceSaved={(again) => {
+                                                invalidate(episodeId);
+                                                if (again) rescript.mutate();
+                                            }}
+                                            empty={episodeEmpty}
+                                        />
+                                        <KnowledgeVideoPanel projectId={projectId} episodeId={detail.episode.id} aspectRatio={aspectRatio} onImported={() => void invalidate(episodeId)} />
+                                    </>
                                 ) : (
                                     <Suspense fallback={<WorkspaceLoadingState label="正在打开成片工作区" />}>
                                         <FinalView

@@ -207,6 +207,8 @@ type DramaShot struct {
 	ImagePrompt string    `json:"imagePrompt" gorm:"type:text"`
 	VideoPrompt string    `json:"videoPrompt" gorm:"type:text"`
 	SourceQuote string    `json:"sourceQuote" gorm:"type:text"`
+	// Subtitle 是知识视频脚本里的屏幕字幕文本（与口播/旁白分开保留）。
+	Subtitle string `json:"subtitle,omitempty" gorm:"type:text"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }

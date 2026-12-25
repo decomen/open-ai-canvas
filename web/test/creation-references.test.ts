@@ -67,11 +67,14 @@ describe("creation references", () => {
         expect(result.removedReferences).toEqual([]);
     });
 
-    test("文本创作允许媒体和常用文档，图片创作仍只接受图片", () => {
+    test("创作首页统一接受全量附件（媒体/文档/代码），非法格式拒绝", () => {
         expect(creationFileAccepted("text", { name: "story.pdf", type: "application/pdf" })).toBe(true);
         expect(creationFileAccepted("text", { name: "clip.mp4", type: "video/mp4" })).toBe(true);
-        expect(creationFileAccepted("image", { name: "story.pdf", type: "application/pdf" })).toBe(false);
+        expect(creationFileAccepted("image", { name: "story.pdf", type: "application/pdf" })).toBe(true);
+        expect(creationFileAccepted("image", { name: "helper.mjs", type: "" })).toBe(true);
+        expect(creationFileAccepted("image", { name: "tool.exe", type: "application/octet-stream" })).toBe(false);
         expect(creationUploadAccept("text")).toContain(".docx");
+        expect(creationUploadAccept("image")).toContain(".webm");
     });
 
     test("文档附件会作为文本资源参与引用", () => {

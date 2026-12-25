@@ -189,6 +189,8 @@ export const zhCN = {
         kind: {
             all: "全部",
             text: "文本",
+            document: "文档",
+            code: "代码",
             image: "图片",
             video: "视频",
             audio: "音频",

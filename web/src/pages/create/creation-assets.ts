@@ -1,5 +1,6 @@
 import { translate } from "@/i18n";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
+import { UPLOAD_ACCEPT, isUploadAccepted } from "@/lib/upload-policy";
 import type { UploadedFile } from "@/services/file-storage";
 import type { UploadedImage } from "@/services/image-storage";
 import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
@@ -24,26 +25,20 @@ import type { CreationMode } from "@/lib/creation-mode";
 export type { CreationMode };
 export type CreationAttachmentKind = "image" | "video" | "audio" | "file";
 
-const textDocumentExtensions = [".pdf", ".txt", ".md", ".csv", ".json", ".html", ".xml", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx"];
-
 export type CreationAssetIdentity = {
     taskId?: string;
     messageId?: string;
     resultIndex?: number;
 };
 
-export function creationUploadAccept(mode: CreationMode) {
-    if (mode === "video") return "image/*,video/*,audio/*";
-    if (mode === "text") return `image/*,video/*,audio/*,${textDocumentExtensions.join(",")}`;
-    return "image/*";
+// 创作首页与 Agent 入口统一引用全量上传策略（图片/视频/音频/文档/代码/ZIP），
+// 模式差异只影响生成能力，不再限制可上传的附件类型。
+export function creationUploadAccept(_mode?: CreationMode) {
+    return UPLOAD_ACCEPT;
 }
 
-export function creationFileAccepted(mode: CreationMode, file: Pick<File, "type" | "name">) {
-    if (file.type.startsWith("image/")) return true;
-    if (mode === "video") return file.type.startsWith("video/") || file.type.startsWith("audio/");
-    if (mode !== "text") return false;
-    const name = file.name.toLowerCase();
-    return file.type.startsWith("video/") || file.type.startsWith("audio/") || file.type.startsWith("text/") || textDocumentExtensions.some((extension) => name.endsWith(extension));
+export function creationFileAccepted(_mode: CreationMode, file: Pick<File, "type" | "name">) {
+    return isUploadAccepted(file);
 }
 
 export function creationAttachmentKind(attachment: Pick<CreationAttachment, "type">): CreationAttachmentKind {

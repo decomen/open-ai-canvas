@@ -9,12 +9,15 @@ import (
 )
 
 var userAssetKinds = map[string]struct{}{
-	"text":   {},
-	"image":  {},
-	"video":  {},
-	"audio":  {},
-	"model":  {},
-	"entity": {},
+	"text":     {},
+	"image":    {},
+	"video":    {},
+	"audio":    {},
+	"model":    {},
+	"entity":   {},
+	"document": {},
+	"code":     {},
+	"file":     {},
 }
 
 func validateUserAssetDocument(raw json.RawMessage) error {
@@ -116,6 +119,15 @@ func validateUserAssetData(kind string, data map[string]json.RawMessage) error {
 		return requireNonEmptyJSONString(data, "fileName")
 	case "entity":
 		return requireJSONObjectFieldPresent(data, "definition")
+	case "document", "code", "file":
+		// 文档/代码/通用文件素材兼容文本正文（文档提取结果）与媒体定位符两种形态，
+		// 前端统一映射为文本类素材展示与筛选。
+		if content, err := optionalJSONStringField(data, "content"); err != nil {
+			return err
+		} else if strings.TrimSpace(content) != "" {
+			return nil
+		}
+		return requireMediaLocator(data, "url", "文档")
 	default:
 		return kernel.BadAuthRequest("不支持的素材类型")
 	}

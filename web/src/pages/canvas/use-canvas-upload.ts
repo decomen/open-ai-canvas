@@ -15,7 +15,7 @@ import { audioMetadata, imageMetadata, videoMetadata } from "@/lib/canvas/canvas
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { isAudioFile } from "@/lib/canvas/canvas-project-generation";
 import { fitImageNodeSize, fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
-import { CANVAS_UPLOAD_ACCEPT, createFileUploadPlaceholder, uploadNodeType, uploadPercent } from "@/lib/canvas/canvas-file-upload";
+import { CANVAS_UPLOAD_ACCEPT, createFileUploadPlaceholder, isTextUploadFile, uploadNodeType, uploadPercent } from "@/lib/canvas/canvas-file-upload";
 import { recordReplacedMediaVersion } from "@/lib/canvas/canvas-media-versions";
 import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { uploadMediaFile } from "@/services/file-storage";
@@ -220,7 +220,8 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                     metadata = imageMetadata(uploaded);
                     await warmUploadedImage(uploaded.storageKey);
                 } else if (placeholder.type === CanvasNodeType.Text) {
-                    const content = await file.text();
+                    // 二进制文档（pdf/docx 等）不直接按文本解码，避免乱码；正文由服务端提取后回填。
+                    const content = isTextUploadFile(file) ? await file.text() : "";
                     const resource = await uploadResourceFile(file, "file", { fileName: file.name }, onProgress);
                     metadata = { content, prompt: content, storageKey: resourceStorageKey(resource.id), mimeType: file.type || "text/plain", bytes: file.size, status: "success" };
                 } else {

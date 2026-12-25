@@ -73,6 +73,42 @@ func TestUserAssetsPagePaginatesAndIsolatesUsers(t *testing.T) {
 	}
 }
 
+func TestUserAssetsPageFiltersDocumentAndCodeUploadKinds(t *testing.T) {
+	repo, db := newAssetLibraryTestRepository(t)
+	now := time.Now().UTC()
+	for _, asset := range []model.Asset{
+		{ID: "doc-1", UserID: "user-1", Kind: "text", Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: "讲义", PayloadJSON: `{"id":"doc-1","kind":"text","metadata":{"assetKind":"document"}}`, CreatedAt: now, UpdatedAt: now.Add(2 * time.Second)},
+		{ID: "code-1", UserID: "user-1", Kind: "text", Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed, Title: "脚本", PayloadJSON: `{"id":"code-1","kind":"text","metadata":{"assetKind":"code"}}`, CreatedAt: now, UpdatedAt: now.Add(time.Second)},
+		{ID: "plain-1", UserID: "user-1", Kind: "text", Category: model.AssetCategoryOther, Status: model.AssetVersionStatusConfirmed, Title: "提示词", PayloadJSON: `{"id":"plain-1","kind":"text"}`, CreatedAt: now, UpdatedAt: now},
+	} {
+		if err := db.Create(&asset).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	docs, docTotal, err := repo.UserAssetsPage("user-1", 1, 20, UserAssetPageFilter{Kind: "document", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if docTotal != 1 || len(docs) != 1 || docs[0].ID != "doc-1" {
+		t.Fatalf("document filter = total %d assets %#v", docTotal, docs)
+	}
+	codes, codeTotal, err := repo.UserAssetsPage("user-1", 1, 20, UserAssetPageFilter{Kind: "code", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if codeTotal != 1 || len(codes) != 1 || codes[0].ID != "code-1" {
+		t.Fatalf("code filter = total %d assets %#v", codeTotal, codes)
+	}
+	texts, textTotal, err := repo.UserAssetsPage("user-1", 1, 20, UserAssetPageFilter{Kind: "text", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if textTotal != 3 || len(texts) != 3 {
+		t.Fatalf("text filter = total %d assets %#v", textTotal, texts)
+	}
+}
+
 func TestDeleteAssetFolderMovesAssetsToUncategorized(t *testing.T) {
 	repo, db := newAssetLibraryTestRepository(t)
 	now := time.Now().UTC()

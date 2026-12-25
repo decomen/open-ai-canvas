@@ -266,6 +266,18 @@ func (r *Repository) dramaResourceReferences(userID string, resourceIDs []string
 	for _, episode := range episodes {
 		references = append(references, ResourceDirectReference{Kind: DramaResourceReferenceKind, ID: episode.ID, Title: episode.Title, ResourceID: episode.FinalResourceID})
 	}
+	// 分集素材绑定（知识视频模式）：被分集引用的资源在素材删除与孤儿清理时保留。
+	var episodeAssets []model.EpisodeAsset
+	if err := r.db.Select("id", "name", "resource_id").Where("user_id = ? AND resource_id IN ?", userID, resourceIDs).Find(&episodeAssets).Error; err != nil {
+		return nil, err
+	}
+	for _, asset := range episodeAssets {
+		title := asset.Name
+		if title == "" {
+			title = "分集素材"
+		}
+		references = append(references, ResourceDirectReference{Kind: DramaResourceReferenceKind, ID: asset.ID, Title: title, ResourceID: asset.ResourceID})
+	}
 	var takes []model.DramaTake
 	if err := r.db.Select("id", "kind", "resource_id").Where("project_id IN (?) AND resource_id IN ?", projects, resourceIDs).Find(&takes).Error; err != nil {
 		return nil, err

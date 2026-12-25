@@ -753,7 +753,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		}
 		break
 	}
-	for _, draft := range buildDramaSegmentDrafts(r.settings, r.meta, shots, casts, rows) {
+	for _, draft := range r.s.buildDramaSegmentDrafts(r.settings, r.meta, shots, casts, rows) {
 		if draft.view.Index != segment.SegmentIndex {
 			continue
 		}

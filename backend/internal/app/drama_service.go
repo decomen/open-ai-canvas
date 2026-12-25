@@ -40,6 +40,8 @@ func (s *Service) prepareDramaCreation(userID string, projectID string, req Crea
 	if err != nil {
 		return nil, err
 	}
+	// 题材快照：未选题材保持旧行为；题材缺失时回退默认（清空题材字段）不阻断创建。
+	s.applyDramaGenre(userID, &settings)
 	if err := s.validateDramaCreateModels(userID, &settings, req.Start); err != nil {
 		return nil, err
 	}
@@ -1033,7 +1035,7 @@ func (s *Service) fillDramaSegmentViews(projectID string, p *model.DramaProducti
 	if err != nil {
 		return err
 	}
-	drafts := buildDramaSegmentDrafts(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
+	drafts := s.buildDramaSegmentDrafts(settings, parseDramaBibleMeta(p.BibleJSON), detail.Shots, castByID, rows)
 	detail.Segments = buildDramaSegmentViews(settings, drafts, rows)
 	speakers := dramaSpeakerIndex(castByID)
 	resources, err := s.dramaPreviewResources(p.UserID, detail.Episode.FinalResourceID, rows, drafts, castByID, speakers)
@@ -1249,6 +1251,7 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(),
 			AverageShotSeconds: settings.Storyboard.AverageShotSeconds(),
 			Independent:        settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
+			GenrePrompt: settings.GenrePrompt,
 		}
 		if position > 0 {
 			input.NewScene = dramaSceneCut(shots, groupStart)
@@ -1353,6 +1356,59 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 		drafts = append(drafts, draft)
 	}
 	return drafts
+}
+
+// buildDramaSegmentDrafts 在纯函数草稿之上注入分集素材自动路由：role=reference 的图片素材作为每段参考图。
+func (s *Service) buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots []model.DramaShot, castByID map[string]model.DramaCast, rows []model.DramaSegment) []dramaSegmentDraft {
+	drafts := buildDramaSegmentDrafts(settings, meta, shots, castByID, rows)
+	s.injectEpisodeReferenceAssets(drafts, shots)
+	return drafts
+}
+
+func (s *Service) injectEpisodeReferenceAssets(drafts []dramaSegmentDraft, shots []model.DramaShot) {
+	if len(drafts) == 0 || len(shots) == 0 || shots[0].EpisodeID == "" {
+		return
+	}
+	assets, err := s.repo.EpisodeAssets(shots[0].EpisodeID)
+	if err != nil {
+		return
+	}
+	references := make([]model.DramaReferenceImage, 0)
+	for _, asset := range assets {
+		if asset.Role != model.EpisodeAssetRoleReference {
+			continue
+		}
+		resource, resourceErr := s.repo.ResourceForUser(asset.UserID, asset.ResourceID)
+		if resourceErr != nil || resource.Kind != "image" || resource.Status != model.ResourceStatusReady {
+			continue
+		}
+		name := strings.TrimSpace(asset.Name)
+		if name == "" {
+			name = resourceDisplayName(resource)
+		}
+		references = append(references, model.DramaReferenceImage{ResourceID: resource.ID, Name: name})
+	}
+	if len(references) == 0 {
+		return
+	}
+	for index := range drafts {
+		for _, reference := range references {
+			exists := false
+			for _, existing := range drafts[index].view.Request.References {
+				if existing.ResourceID == reference.ResourceID {
+					exists = true
+					break
+				}
+			}
+			if exists {
+				continue
+			}
+			label := fmt.Sprintf("参考图%d", len(drafts[index].view.Request.References)+1)
+			drafts[index].view.Request.References = append(drafts[index].view.Request.References, DramaSegmentReference{ResourceID: reference.ResourceID, Label: label, Kind: "image", Name: reference.Name})
+			drafts[index].input.References = append(drafts[index].input.References, production.SegmentReference{Label: label, Kind: "image", Name: reference.Name, Detail: "分集参考图（风格锁定）"})
+			drafts[index].input.StyleLockedReference = true
+		}
+	}
 }
 
 // buildDramaSegmentViews 合并分段与已保存的提示词：改写优先，其次是模型撰写的版本。
@@ -1558,7 +1614,7 @@ func (s *Service) remapSegmentPromptForReferences(projectID string, productionRo
 		next.ReferenceImagesJSON = value.(string)
 	}
 	references := func(row model.DramaSegment) []DramaSegmentReference {
-		for _, draft := range buildDramaSegmentDrafts(parseDramaSettings(productionRow.SettingsJSON), parseDramaBibleMeta(productionRow.BibleJSON), shots, castByID, []model.DramaSegment{row}) {
+		for _, draft := range s.buildDramaSegmentDrafts(parseDramaSettings(productionRow.SettingsJSON), parseDramaBibleMeta(productionRow.BibleJSON), shots, castByID, []model.DramaSegment{row}) {
 			if draft.view.Index == index {
 				return draft.view.Request.References
 			}

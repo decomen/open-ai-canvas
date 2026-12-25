@@ -190,6 +190,8 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         kind: {
             all: "Tout",
             text: "Texte",
+            document: "Document",
+            code: "Code",
             image: "Image",
             video: "Vidéo",
             audio: "Audio",

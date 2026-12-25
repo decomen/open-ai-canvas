@@ -32,7 +32,18 @@ type Settings struct {
 	Assets AssetSettings `json:"assets"`
 	// Storyboard 是分镜规则：镜头时长、节奏与转场。
 	Storyboard StoryboardSettings `json:"storyboard"`
+	// GenreID / GenreName / GenrePrompt 是内容题材快照（知识视频模式）；旧作品为空按原行为。
+	GenreID     string `json:"genreId,omitempty"`
+	GenreName   string `json:"genreName,omitempty"`
+	GenrePrompt string `json:"genrePrompt,omitempty"`
+	// Mode 是制作模式：drama（短剧，空串按旧行为）或 knowledge（知识视频模式）。
+	Mode string `json:"mode,omitempty"`
 }
+
+const (
+	ProductionModeDrama     = "drama"
+	ProductionModeKnowledge = "knowledge"
+)
 
 // MaxEpisodeSeconds 是单集时长上限（20 分钟）；更长的内容应拆成多集。
 const MaxEpisodeSeconds = 1200
@@ -88,7 +99,26 @@ func (s Settings) Normalized() Settings {
 	s.StylePrompt = truncateRunes(strings.TrimSpace(s.StylePrompt), 1200)
 	s.StyleName = truncateRunes(strings.TrimSpace(s.StyleName), maxStyleNameRunes)
 	s.Language = truncateRunes(strings.TrimSpace(s.Language), 30)
+	s.GenreID = truncateRunes(strings.TrimSpace(s.GenreID), 80)
+	s.GenreName = truncateRunes(strings.TrimSpace(s.GenreName), 80)
+	s.GenrePrompt = truncateRunes(strings.TrimSpace(s.GenrePrompt), 4000)
+	if s.Mode != ProductionModeKnowledge {
+		s.Mode = ""
+	}
 	return s
+}
+
+// genreRulesBlock 返回注入写作提示词的题材规则块；未选题材时返回空串，旧作品提示词保持不变。
+func genreRulesBlock(settings Settings) string {
+	rules := strings.TrimSpace(settings.GenrePrompt)
+	if rules == "" {
+		return ""
+	}
+	name := strings.TrimSpace(settings.GenreName)
+	if name == "" {
+		name = "当前题材"
+	}
+	return "【题材规则 · " + name + "】\n" + rules + "\n\n"
 }
 
 const writingSkillPolicy = "<skill> 内的手册是参考资料，只取与当前工序相符的创作方法。作品素材、对白授权、设置和本次输出格式优先。单轮直接交付，跳过手册里的提问、等待确认、阶段锁、阻断报告（BLOCKED_REPORT）、执行命令与读写文件流程。成品及其字段中省去流程说明、LOCK 标记和待确认占位语。"
@@ -122,6 +152,7 @@ func BiblePrompt(title string, settings Settings, chapters []Chapter, maxChars i
 	settings = settings.Normalized()
 	var b strings.Builder
 	fmt.Fprintf(&b, "作品：%s\n画幅：%s\n视觉风格：%s\n对白语言：%s\n章节总数：%d\n\n", title, settings.AspectRatio, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), settings.Language, len(chapters))
+	b.WriteString(genreRulesBlock(settings))
 	b.WriteString(writingSkillBlock(skill, structuredSkillUsage))
 	b.WriteString("请输出：\n")
 	b.WriteString(`{"logline":"一句话卖点","tone":"整体基调","visualRules":"统一的色调与光线","eraAnchor":"原文可确定的年代、地域、技术与器物材质","forbiddenElements":[],"allowedExceptions":[],` +
@@ -345,6 +376,7 @@ func ScriptPrompt(ctx ScriptContext) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "作品：%s\n第 %d 集《%s》\n画幅：%s · 单集约 %d 秒 · 对白语言：%s\n视觉风格：%s\n画面规则：%s\n\n", ctx.Title, ctx.EpisodeNumber, ctx.EpisodeTitle, settings.AspectRatio, settings.EpisodeSeconds, settings.Language, firstNonEmpty(RenderStylePrompt(settings.StylePrompt), "写实电影感"), firstNonEmpty(RenderStylePrompt(ctx.VisualRules), "保持全剧统一"))
 	fmt.Fprintf(&b, "本集大纲：%s\n开场钩子：%s\n结尾悬念：%s\n\n", firstNonEmpty(ctx.Synopsis, "以原文为准"), firstNonEmpty(ctx.Hook, "以原文为准"), firstNonEmpty(ctx.Cliffhanger, "以原文为准"))
+	b.WriteString(genreRulesBlock(settings))
 	b.WriteString(writingSkillBlock(ctx.Skill, structuredSkillUsage))
 	if ctx.WorldDirection != "" {
 		b.WriteString("【作品世界锚卡】\n" + ctx.WorldDirection + "\n")

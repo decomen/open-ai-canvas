@@ -57,7 +57,13 @@ func (r *Repository) UserAssetFacets(userID string, status string) ([]UserAssetF
 
 func userAssetFilteredQuery(query *gorm.DB, filter UserAssetPageFilter, includeSearch bool) *gorm.DB {
 	if value := strings.TrimSpace(filter.Kind); value != "" {
-		query = query.Where("kind = ?", value)
+		switch value {
+		case "document", "code", "file":
+			// 文档/代码/通用文件素材按文本类存储，原始上传类型记录在 payload 的 metadata.assetKind。
+			query = query.Where("kind = ? AND payload_json LIKE ?", "text", "%\"assetKind\":\""+value+"\"%")
+		default:
+			query = query.Where("kind = ?", value)
+		}
 	}
 	if value := strings.TrimSpace(filter.Category); value != "" {
 		query = query.Where("category = ?", value)

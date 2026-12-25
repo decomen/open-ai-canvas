@@ -190,6 +190,8 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         kind: {
             all: "Alle",
             text: "Text",
+            document: "Dokument",
+            code: "Code",
             image: "Bild",
             video: "Video",
             audio: "Audio",

@@ -1,7 +1,9 @@
 import type { ArkCertification, ArkCertificationKind, Asset, AssetKind, AssetStatus, AudioAsset, EntityAsset, ImageAsset, ModelAsset, TextAsset, VideoAsset } from "@/stores/use-asset-store";
 import { normalizeAssetCategory, parseAssetCategory } from "@/lib/asset-category";
 
-const ASSET_KINDS: readonly AssetKind[] = ["text", "image", "video", "audio", "model", "entity"];
+const ASSET_KINDS: readonly string[] = ["text", "image", "video", "audio", "model", "entity", "document", "code", "file"];
+// 文档/代码/通用文件素材在素材库统一按文本类展示与筛选，原始类型记录在 metadata.assetKind。
+const TEXT_LIKE_UPLOAD_KINDS = new Set(["document", "code", "file"]);
 const ASSET_STATUSES: readonly AssetStatus[] = ["draft", "review", "confirmed", "archived"];
 
 /**
@@ -12,8 +14,9 @@ const ASSET_STATUSES: readonly AssetStatus[] = ["draft", "review", "confirmed", 
 export function parseAssetRecord(value: unknown): Asset {
     if (!isRecord(value)) throw new Error("素材记录不是对象");
     const id = requireTrimmedString(value, "id");
-    const kind = requireTrimmedString(value, "kind");
-    if (!ASSET_KINDS.includes(kind as AssetKind)) throw new Error(`不支持的素材类型 ${kind}`);
+    const rawKind = requireTrimmedString(value, "kind");
+    if (!ASSET_KINDS.includes(rawKind)) throw new Error(`不支持的素材类型 ${rawKind}`);
+    const kind: AssetKind = TEXT_LIKE_UPLOAD_KINDS.has(rawKind) ? "text" : (rawKind as AssetKind);
     const title = requireString(value, "title");
     const coverUrl = requireString(value, "coverUrl");
     const tags = requireStringArray(value.tags, "tags");
@@ -48,7 +51,9 @@ export function parseAssetRecord(value: unknown): Asset {
     };
 
     if (kind === "text") {
-        return { ...base, kind, data: { content: requireString(data, "content") } } satisfies TextAsset;
+        const metadata = TEXT_LIKE_UPLOAD_KINDS.has(rawKind) ? { ...(base.metadata || {}), assetKind: rawKind } : base.metadata;
+        const content = typeof data.content === "string" ? data.content : "";
+        return { ...base, kind, ...(metadata ? { metadata } : {}), data: { content } } satisfies TextAsset;
     }
     if (kind === "image") {
         const parsed = {

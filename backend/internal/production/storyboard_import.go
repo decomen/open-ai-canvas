@@ -60,6 +60,7 @@ const (
 	columnNumber
 	columnSegment
 	columnVideo
+	columnSubtitle
 )
 
 // storyboardHeader 按表头关键字识别列；先判断台词类，避免“角色台词”被当成出场角色。
@@ -76,23 +77,25 @@ func storyboardHeader(cell string) storyboardColumn {
 	switch {
 	case value == "":
 		return columnIgnore
-	case value == "镜次" || value == "序号" || value == "shot" || has("镜号", "镜头编号", "分镜编号", "镜头号", "shotnumber", "sourcenumber", "shotno"):
+	case value == "镜" || value == "镜次" || value == "序号" || value == "shot" || has("镜号", "镜头编号", "分镜编号", "镜头号", "shotnumber", "sourcenumber", "shotno"):
 		return columnNumber
-	case has("段号", "分段", "剧情段", "segment"):
+	case has("段号", "分段", "剧情段", "segment") || value == "板块":
 		return columnSegment
 	case has("视频提示词", "段提示词", "videoprompt"):
 		return columnVideo
 	case has("台词", "对白", "对话", "dialogue", "line"):
 		return columnDialogue
-	case has("旁白", "画外音", "narration"):
+	case has("旁白", "画外音", "narration", "口播"):
 		return columnNarration
+	case has("字幕", "subtitle"):
+		return columnSubtitle
 	case has("说话人", "讲话人", "speaker"):
 		return columnSpeaker
 	case has("景别", "shotsize"):
 		return columnShotSize
 	case has("运镜", "镜头运动", "机位", "camera"):
 		return columnCamera
-	case has("时长", "秒", "duration", "time"):
+	case has("时长", "秒", "duration", "time", "时间"):
 		return columnDuration
 	case has("转场", "transition"):
 		return columnTransition
@@ -113,10 +116,57 @@ func storyboardHeader(cell string) storyboardColumn {
 var (
 	markdownRule   = regexp.MustCompile(`^:?-{2,}:?$`)
 	durationNumber = regexp.MustCompile(`(?i)^(\d+(?:\.\d+)?)\s*(?:秒(?:钟)?|s)?$`)
+	durationClock  = regexp.MustCompile(`^(\d+):(\d+(?:\.\d+)?)$`)
+	durationRange  = regexp.MustCompile(`^(.+?)\s*[-~]\s*(.+)$`)
 	speakerPrefix  = regexp.MustCompile(`^\s*([^：:“”"「」（）()\s，。！？,.!?]{1,10})\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]\s*(.+)$`)
 	htmlBreak      = regexp.MustCompile(`(?i)<br\s*/?>`)
 	leadingCue     = regexp.MustCompile(`^\s*(?:（[^）]*）|\([^)]*\))`)
 )
+
+// parseStoryboardDurationCell 解析知识视频分镜表的时间列：
+// 支持 3s / 3 / 0:03 / 0-3s / 0:00-0:03 / +2s；范围写法换算为区间秒数。
+func parseStoryboardDurationCell(cell string) (float64, error) {
+	value := strings.TrimSpace(cell)
+	if value == "" || value == "-" || value == "—" {
+		return 0, nil
+	}
+	value = strings.TrimPrefix(value, "+")
+	if parts := durationRange.FindStringSubmatch(value); parts != nil {
+		start, startErr := parseStoryboardClock(parts[1])
+		end, endErr := parseStoryboardClock(parts[2])
+		if startErr != nil || endErr != nil || end <= start {
+			return 0, errors.New("时间码格式非法，请使用 0-3s 或 0:00-0:03 形式")
+		}
+		return end - start, nil
+	}
+	seconds, err := parseStoryboardClock(value)
+	if err != nil || seconds <= 0 {
+		return 0, errors.New("时间码格式非法，请使用 0-3s 或 0:00-0:03 形式")
+	}
+	return seconds, nil
+}
+
+func parseStoryboardClock(raw string) (float64, error) {
+	value := strings.TrimSpace(strings.ToLower(raw))
+	value = strings.TrimSuffix(value, "s")
+	value = strings.TrimSuffix(value, "秒")
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, errors.New("empty duration")
+	}
+	if match := durationClock.FindStringSubmatch(value); match != nil {
+		minutes, err := strconv.Atoi(match[1])
+		if err != nil {
+			return 0, err
+		}
+		seconds, err := strconv.ParseFloat(match[2], 64)
+		if err != nil {
+			return 0, err
+		}
+		return float64(minutes)*60 + seconds, nil
+	}
+	return strconv.ParseFloat(value, 64)
+}
 
 func splitStoryboardCells(line string, pipe bool) []string {
 	if pipe {
@@ -234,17 +284,18 @@ func storyboardRow(columns []storyboardColumn, cells []string) (ScriptShot, erro
 			if cell == "-" || cell == "—" {
 				continue
 			}
-			match := durationNumber.FindStringSubmatch(cell)
-			if match == nil {
-				return ScriptShot{}, errors.New("镜头时长请填写一个明确的秒数，未指定可留空")
+			value, parseErr := parseStoryboardDurationCell(cell)
+			if parseErr != nil {
+				return ScriptShot{}, parseErr
 			}
-			value, err := strconv.ParseFloat(match[1], 64)
-			if err != nil || value == 0 {
-				return ScriptShot{}, errors.New("镜头时长须为正数，未指定可留空")
+			if value == 0 {
+				return ScriptShot{}, errors.New("镜头时长请填写一个明确的秒数，未指定可留空")
 			}
 			shot.DurationSeconds = value
 		case columnTransition:
 			shot.Transition = cell
+		case columnSubtitle:
+			shot.Subtitle = cell
 		}
 	}
 	lines := []string{}

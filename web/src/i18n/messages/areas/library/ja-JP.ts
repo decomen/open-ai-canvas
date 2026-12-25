@@ -190,6 +190,8 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         kind: {
             all: "すべて",
             text: "テキスト",
+            document: "ドキュメント",
+            code: "コード",
             image: "画像",
             video: "動画",
             audio: "音声",

@@ -190,6 +190,8 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         kind: {
             all: "전체",
             text: "텍스트",
+            document: "문서",
+            code: "코드",
             image: "이미지",
             video: "동영상",
             audio: "오디오",

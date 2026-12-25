@@ -25,6 +25,7 @@ import {
     removeAgentNodeReference,
     replaceAgentPastedText,
 } from "@/lib/canvas/agent-composer-attachments";
+import { uploadCategoryForFile } from "@/lib/upload-policy";
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import type { CloudAgentChatAttachment } from "./canvas-cloud-agent-attachments";
 import { useAssetStore } from "@/stores/use-asset-store";
@@ -2464,17 +2465,21 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         if (!check.accepted.length) return;
         const nodeIds = insertAgentFiles(check.accepted, markAttachmentFailure);
         appendDraftAttachments(
-            check.accepted.map((file, index) => ({
-                nodeId: nodeIds[index],
-                name: file.name || `图片${existing.length + index + 1}`,
-                url: URL.createObjectURL(file),
-                objectUrl: true,
-                kind: "image" as const,
-                canvasId,
-                createdHere: true,
-                fileKey: agentAttachmentFileKey(file),
-                file,
-            })),
+            check.accepted.map((file, index) => {
+                const category = uploadCategoryForFile(file);
+                const kind: AgentDraftAttachment["kind"] = category === "video" ? "video" : category === "audio" ? "audio" : category === "image" ? "image" : "text";
+                return {
+                    nodeId: nodeIds[index],
+                    name: file.name || `附件${existing.length + index + 1}`,
+                    url: URL.createObjectURL(file),
+                    objectUrl: true,
+                    kind,
+                    canvasId,
+                    createdHere: true,
+                    fileKey: agentAttachmentFileKey(file),
+                    file,
+                };
+            }),
         );
         if (check.hasGif) void appMessage.info("GIF 图片 Agent 只看第一帧");
     };

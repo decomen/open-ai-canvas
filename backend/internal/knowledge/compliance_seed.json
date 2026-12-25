@@ -1,0 +1,32 @@
+{
+  "tailTemplate": "本应用内容仅供文化学习与传统文化生活参考，不构成现实决策依据",
+  "rules": [
+    {
+      "id": "comp-promise-words",
+      "name": "禁用承诺词",
+      "matchType": "keyword",
+      "pattern": "改运|转运|必准|包好|化解灾祸|预测决定命运",
+      "level": "block",
+      "suggestion": "改用文化学习、传统文化生活参考等表述，不作承诺性断言",
+      "scope": "all"
+    },
+    {
+      "id": "comp-ad-law-words",
+      "name": "广告法绝对化用语",
+      "matchType": "keyword",
+      "pattern": "史上最强|全网唯一|第一品牌|第一名|国家级|最权威|最专业|权威认证|绝对有效|百分百",
+      "level": "warn",
+      "suggestion": "删除绝对化用语，改为可验证的产品口径",
+      "scope": "all"
+    },
+    {
+      "id": "comp-fortune-assertion",
+      "name": "命运断言",
+      "matchType": "regex",
+      "pattern": "命中注定|注定会|一定会(发财|转运|成功)|必定(发财|成功)",
+      "level": "warn",
+      "suggestion": "改为文化学习与传统文化生活参考口径，不构成现实决策依据",
+      "scope": "all"
+    }
+  ]
+}

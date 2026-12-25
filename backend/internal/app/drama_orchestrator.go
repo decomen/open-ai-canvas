@@ -1840,6 +1840,10 @@ func (r *dramaRun) saveScriptShots(episode *model.DramaEpisode, fields map[strin
 		}
 		r.active[dramaJobKey(extract.Kind, episode.ID, "", extract.CastID)] = true
 	}
+	if err == nil && applied {
+		// 写作后置合规检查：记录结果，命中阻断级规则时把本集退回待审阅并写入提示。
+		r.s.applyEpisodeComplianceAfterWrite(r.project, episode.ID)
+	}
 	return err
 }
 
@@ -2112,7 +2116,7 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 	if err != nil {
 		return nil, false, err
 	}
-	drafts := buildDramaSegmentDrafts(r.settings, r.meta, shots, castByID, rows)
+	drafts := r.s.buildDramaSegmentDrafts(r.settings, r.meta, shots, castByID, rows)
 	for position, draft := range drafts {
 		if draft.view.Index != segment.SegmentIndex {
 			continue
@@ -2615,6 +2619,10 @@ func (r *dramaRun) submitScript(job *model.DramaJob, reading *dramaSkillReading)
 		CastSummary: r.castSummary("character", 30, chapterNumbers), PropSummary: r.castSummary("prop", 20, nil), SceneSummary: r.castSummary("scene", 20, nil), SourceChapters: chapters,
 		SourceFormat: episode.SourceFormat, Skill: method.promptSkill(),
 	})
+	// 分集素材自动路由：role=context 的文档正文注入本集剧本/分镜写作提示词。
+	if contextDocs := r.s.episodeContextDocuments(episode.ID); contextDocs != "" {
+		prompt += "\n【本集参考文档】\n" + contextDocs + "\n"
+	}
 	if job.Attempt > 0 {
 		var attempts []DramaJobAttempt
 		if err := json.Unmarshal([]byte(job.AttemptsJSON), &attempts); err != nil {

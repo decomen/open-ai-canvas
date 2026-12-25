@@ -173,6 +173,8 @@ beforeEach(() => {
     spyOn(resources, "getResourceAccess").mockRejectedValue(new Error("No remote media in this fixture"));
     spyOn(api, "listDramaTakes").mockResolvedValue({ takes: [] });
     spyOn(api, "getDramaModels").mockResolvedValue({ options: { video: [], image: [], text: [] }, unavailable: {} } as never);
+    // 成片导出前会执行合规检查：测试夹具默认返回通过，避免真实网络请求影响导出阶段断言。
+    spyOn(api, "checkEpisodeCompliance").mockResolvedValue({ status: "passed", hits: [], scope: "all", checkedAt: new Date().toISOString() });
 });
 
 afterEach(async () => {
