@@ -7,6 +7,7 @@
 package skills
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -103,8 +104,9 @@ func (s *Service) editSkillPackage(skill *model.Skill, req SkillPackageEditReque
 		return nil, false, err
 	}
 	current := snapshot.contents
+	limits := skillArchiveLimitsFor(skill)
 	if current == nil {
-		current, err = readSkillArchiveEntries(s.dataDir, snapshot.version.PackageKey)
+		current, err = readSkillArchiveEntriesWithLimits(s.dataDir, snapshot.version.PackageKey, limits)
 		if err != nil {
 			return nil, false, err
 		}
@@ -122,8 +124,8 @@ func (s *Service) editSkillPackage(skill *model.Skill, req SkillPackageEditReque
 		return nil, false, err
 	}
 	hash, total := contentHashAndSize(next)
-	if total > maxSkillPackageBytes {
-		return nil, false, kernel.BadAuthRequest("技能包总大小不能超过 20MB")
+	if total > limits.maxTotalBytes {
+		return nil, false, kernel.BadAuthRequest(fmt.Sprintf("技能包总大小不能超过 %dMB", limits.maxTotalBytes>>20))
 	}
 	if !snapshot.legacy && hash == snapshot.version.ContentHash {
 		return skillFileItems(snapshot), false, nil

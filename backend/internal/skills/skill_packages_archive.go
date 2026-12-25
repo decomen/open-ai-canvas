@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -22,14 +23,38 @@ import (
 	"yingce/backend/internal/model"
 )
 
+// skillArchiveLimits 是读取/校验技能包 ZIP 时使用的上限；用户上传与内置包分开取值。
+type skillArchiveLimits struct {
+	maxFiles      int
+	maxFileBytes  int64
+	maxTotalBytes int64
+}
+
+var (
+	uploadSkillArchiveLimits  = skillArchiveLimits{maxFiles: maxSkillPackageFiles, maxFileBytes: maxSkillFileBytes, maxTotalBytes: maxSkillPackageBytes}
+	builtinSkillArchiveLimits = skillArchiveLimits{maxFiles: builtinSkillPackageMaxFiles, maxFileBytes: builtinSkillFileMaxBytes, maxTotalBytes: builtinSkillPackageMaxBytes}
+)
+
+// skillArchiveLimitsFor 按技能来源返回限额：内置包随二进制嵌入，使用更大的专用上限。
+func skillArchiveLimitsFor(skill *model.Skill) skillArchiveLimits {
+	if skill != nil && skill.SourceType == "builtin" {
+		return builtinSkillArchiveLimits
+	}
+	return uploadSkillArchiveLimits
+}
+
 func readSkillArchiveEntries(dataDir string, packageKey string) (map[string][]byte, error) {
+	return readSkillArchiveEntriesWithLimits(dataDir, packageKey, uploadSkillArchiveLimits)
+}
+
+func readSkillArchiveEntriesWithLimits(dataDir string, packageKey string, limits skillArchiveLimits) (map[string][]byte, error) {
 	absolute := filepath.Join(dataDir, "skill-packages", filepath.FromSlash(packageKey))
 	reader, err := zip.OpenReader(absolute)
 	if err != nil {
 		return nil, err
 	}
 	defer reader.Close()
-	if len(reader.File) > maxSkillPackageFiles+64 {
+	if len(reader.File) > limits.maxFiles+64 {
 		return nil, kernel.BadAuthRequest("技能包文件数量异常")
 	}
 	contents := make(map[string][]byte, len(reader.File))
@@ -45,14 +70,14 @@ func readSkillArchiveEntries(dataDir string, packageKey string) (map[string][]by
 		if _, exists := contents[filePath]; exists {
 			return nil, kernel.BadAuthRequest("技能包包含重复文件路径")
 		}
-		if entry.UncompressedSize64 > maxSkillFileBytes {
-			return nil, kernel.BadAuthRequest("技能包中单个文件不能超过 8MB")
+		if entry.UncompressedSize64 > uint64(limits.maxFileBytes) {
+			return nil, kernel.BadAuthRequest(fmt.Sprintf("技能包中单个文件不能超过 %dMB", limits.maxFileBytes>>20))
 		}
 		file, err := entry.Open()
 		if err != nil {
 			return nil, err
 		}
-		content, readErr := io.ReadAll(io.LimitReader(file, maxSkillFileBytes+1))
+		content, readErr := io.ReadAll(io.LimitReader(file, limits.maxFileBytes+1))
 		closeErr := file.Close()
 		if readErr != nil {
 			return nil, readErr
@@ -60,12 +85,12 @@ func readSkillArchiveEntries(dataDir string, packageKey string) (map[string][]by
 		if closeErr != nil {
 			return nil, closeErr
 		}
-		if len(content) > maxSkillFileBytes {
-			return nil, kernel.BadAuthRequest("技能包中单个文件不能超过 8MB")
+		if int64(len(content)) > limits.maxFileBytes {
+			return nil, kernel.BadAuthRequest(fmt.Sprintf("技能包中单个文件不能超过 %dMB", limits.maxFileBytes>>20))
 		}
 		total += int64(len(content))
-		if total > maxSkillPackageBytes {
-			return nil, kernel.BadAuthRequest("技能包解压后不能超过 20MB")
+		if total > limits.maxTotalBytes {
+			return nil, kernel.BadAuthRequest(fmt.Sprintf("技能包解压后不能超过 %dMB", limits.maxTotalBytes>>20))
 		}
 		contents[filePath] = content
 	}
@@ -88,7 +113,8 @@ func (s *Service) readSkillArchiveEntry(version *model.SkillVersion, filePath st
 			return nil, err
 		}
 		defer file.Close()
-		return io.ReadAll(io.LimitReader(file, maxSkillFileBytes+1))
+		// 单个文件读取上限与内置包单文件上限一致，避免大体积内置文件被截断。
+		return io.ReadAll(io.LimitReader(file, builtinSkillFileMaxBytes+1))
 	}
 	return nil, kernel.BadAuthRequest("技能文件不存在")
 }

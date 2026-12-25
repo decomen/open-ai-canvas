@@ -29,6 +29,11 @@ const (
 	maxSkillPackageFiles       = 512
 	maxSkillPreviewBytes       = 512 << 10
 	SkillPackageUploadMaxBytes = maxSkillPackageBytes + (1 << 20)
+
+	// 内置包随二进制嵌入（如 video-shotcraft 全量快照），不受用户上传限额约束。
+	builtinSkillPackageMaxBytes = 64 << 20
+	builtinSkillFileMaxBytes    = 32 << 20
+	builtinSkillPackageMaxFiles = 4096
 )
 
 type SkillInstallRequest struct {

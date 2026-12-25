@@ -303,7 +303,7 @@ func verifySkillFileContents(skillID string, file model.SkillFile, content []byt
 }
 
 func (s *Service) verifySkillPackageContents(skill *model.Skill, version *model.SkillVersion, files []model.SkillFile) error {
-	contents, err := readSkillArchiveEntries(s.dataDir, version.PackageKey)
+	contents, err := readSkillArchiveEntriesWithLimits(s.dataDir, version.PackageKey, skillArchiveLimitsFor(skill))
 	if err != nil {
 		return fmt.Errorf("读取技能 %s ZIP 包失败: %w", skill.ID, err)
 	}
