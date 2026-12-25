@@ -20,7 +20,7 @@ import { AssetRenameModal } from "./asset-rename-modal";
 import { assetGridCardMinWidth, type AssetGridDensity, assetGridDensityOptions, parseAssetGridDensity } from "./asset-grid-density";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Popconfirm, Button, Checkbox, Dropdown, Input, Modal, Space, Tag, Typography, Progress } from "antd";
+import { Alert, App, Form, Popconfirm, Button, Checkbox, Dropdown, Input, Modal, Space, Tag, Typography, Progress } from "antd";
 import { ZipImportDialog } from "@/components/assets/zip-import-dialog";
 import { listDramas } from "@/services/api/drama";
 import { createOfficialAssetRecommendation } from "@/services/api/official-asset-recommendations";
@@ -196,17 +196,30 @@ export default function AssetsPage() {
     const [batchUploadOpen, setBatchUploadOpen] = useState(false);
     const [zipPickerOpen, setZipPickerOpen] = useState(false);
     const [zipDialogOpen, setZipDialogOpen] = useState(false);
+    const [zipDialogMode, setZipDialogMode] = useState<"project" | "library">("project");
     const [zipProjectId, setZipProjectId] = useState("");
     const [zipDramaOptions, setZipDramaOptions] = useState<Array<{ value: string; label: string }>>([]);
+    const [zipDramasLoaded, setZipDramasLoaded] = useState(false);
     const openZipPicker = async () => {
         setZipProjectId("");
+        setZipDramaOptions([]);
+        setZipDramasLoaded(false);
         setZipPickerOpen(true);
         try {
             const page = await listDramas({ page: 1, pageSize: 100 });
             setZipDramaOptions(page.items.map((item) => ({ value: item.project.id, label: item.project.name })));
         } catch {
             setZipDramaOptions([]);
+        } finally {
+            setZipDramasLoaded(true);
         }
+    };
+    // 直接导入素材库：不依赖作品，解压后的文件登记为素材库记录。
+    const openLibraryZip = () => {
+        setZipPickerOpen(false);
+        setZipDialogMode("library");
+        setZipProjectId("");
+        setZipDialogOpen(true);
     };
     const [folderEditor, setFolderEditor] = useState<AssetFolder | "new" | null>(null);
     const [folderName, setFolderName] = useState("");
@@ -1394,24 +1407,42 @@ export default function AssetsPage() {
             {teamsEnabled && teamShareIds ? <TeamAssetShareModal key={userId} assetIds={teamShareIds} onClose={() => setTeamShareIds(null)} /> : null}
             <Modal
                 className="library-modal"
-                title="ZIP 导入到作品素材"
+                title="ZIP 导入"
                 open={zipPickerOpen}
                 onCancel={() => setZipPickerOpen(false)}
                 onOk={() => {
                     if (!zipProjectId) return;
                     setZipPickerOpen(false);
+                    setZipDialogMode("project");
                     setZipDialogOpen(true);
                 }}
                 okText="下一步"
                 cancelText={t("common.cancel")}
                 okButtonProps={{ disabled: !zipProjectId }}
             >
-                <div className="space-y-2 text-sm">
+                <div className="space-y-3 text-sm">
                     <div className="text-foreground/65">选择要导入素材的作品；解压后的文件进入作品资源库，可在分集素材面板绑定到分集。</div>
-                    <Select className="w-full" value={zipProjectId} options={zipDramaOptions} onChange={(value) => setZipProjectId(value)} />
+                    {zipDramasLoaded && zipDramaOptions.length === 0 ? <Alert type="info" showIcon title="暂无作品，请先到短剧制作创建作品；也可以直接导入素材库。" /> : null}
+                    <Select className="w-full" value={zipProjectId || undefined} options={zipDramaOptions} placeholder="选择作品" onChange={(value) => setZipProjectId(value)} />
+                    <div className="flex flex-wrap gap-2">
+                        <Button onClick={() => navigate("/projects")}>去创建作品</Button>
+                        <Button type="primary" onClick={openLibraryZip}>
+                            直接导入素材库
+                        </Button>
+                    </div>
                 </div>
             </Modal>
-            {zipDialogOpen && zipProjectId ? <ZipImportDialog open={zipDialogOpen} projectId={zipProjectId} onClose={() => setZipDialogOpen(false)} /> : null}
+            {zipDialogOpen ? (
+                <ZipImportDialog
+                    open={zipDialogOpen}
+                    mode={zipDialogMode}
+                    projectId={zipDialogMode === "project" ? zipProjectId : undefined}
+                    onClose={() => setZipDialogOpen(false)}
+                    onImported={() => {
+                        if (zipDialogMode === "library") void invalidateAssetLibrary();
+                    }}
+                />
+            ) : null}
         </>
     );
 }

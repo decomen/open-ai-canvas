@@ -1044,6 +1044,12 @@ export type ProjectZipImportItem = {
     category?: string;
     role?: string;
     error?: string;
+    /** 以下为素材库直接导入时后端返回的资源元数据。 */
+    mimeType?: string;
+    bytes?: number;
+    width?: number;
+    height?: number;
+    durationMs?: number;
 };
 
 export type ProjectZipImportResult = {
@@ -1059,6 +1065,16 @@ export function importDramaZip(projectId: string, file: File, target: string, ro
     formData.append("file", file, file.name);
     return http.post<ProjectZipImportResult>(`${base(projectId)}/import-zip`, formData, {
         params: compactApiParams({ target, role }),
+        timeout: 30 * 60_000,
+        onUploadProgress: onProgress ? ({ loaded, total }) => onProgress(total ? Math.round(Math.min(1, loaded / total) * 100) : 0) : undefined,
+    });
+}
+
+/** 上传 ZIP 直接导入到用户资源库（不绑定作品），返回逐文件结果与资源元数据。 */
+export function importLibraryZip(file: File, onProgress?: (percent: number) => void) {
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+    return http.post<ProjectZipImportResult>("/resources/import-zip", formData, {
         timeout: 30 * 60_000,
         onUploadProgress: onProgress ? ({ loaded, total }) => onProgress(total ? Math.round(Math.min(1, loaded / total) * 100) : 0) : undefined,
     });

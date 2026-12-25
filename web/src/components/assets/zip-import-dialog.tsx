@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import { App, Button, Modal, Progress, Select } from "antd";
 import { UploadCloud } from "lucide-react";
 
-import { importDramaZip, type EpisodeAssetRole, type ProjectZipImportResult } from "@/services/api/drama";
+import { importDramaZip, importLibraryZip, type EpisodeAssetRole, type ProjectZipImportResult } from "@/services/api/drama";
+import { addLibraryZipAssets } from "@/lib/zip-import-assets";
+import { saveRemoteUserDataNow } from "@/services/user-data-sync";
 
 const ROLE_OPTIONS: Array<{ value: EpisodeAssetRole; label: string }> = [
     { value: "footage", label: "成片素材" },
@@ -11,8 +13,9 @@ const ROLE_OPTIONS: Array<{ value: EpisodeAssetRole; label: string }> = [
     { value: "audio", label: "配音配乐" },
 ];
 
-/** 项目/分集 ZIP 导入：上传压缩包后由后端安全解压、按白名单逐文件入库并返回逐文件结果。 */
-export function ZipImportDialog({ open, projectId, episodeId, onClose, onImported }: { open: boolean; projectId: string; episodeId?: string; onClose: () => void; onImported?: () => void }) {
+/** 项目/分集 ZIP 导入：上传压缩包后由后端安全解压、按白名单逐文件入库并返回逐文件结果。
+ * mode="library" 时直接导入用户素材库（不绑定作品），导入成功的文件同步登记为素材记录。 */
+export function ZipImportDialog({ open, projectId, episodeId, mode = "project", onClose, onImported }: { open: boolean; projectId?: string; episodeId?: string; mode?: "project" | "library"; onClose: () => void; onImported?: () => void }) {
     const { message } = App.useApp();
     const inputRef = useRef<HTMLInputElement>(null);
     const [file, setFile] = useState<File | null>(null);
@@ -41,8 +44,17 @@ export function ZipImportDialog({ open, projectId, episodeId, onClose, onImporte
         setPercent(0);
         setResult(null);
         try {
-            const importTarget = target === "episode" && episodeId ? `episode:${episodeId}` : "project";
-            const imported = await importDramaZip(projectId, file, importTarget, role, setPercent);
+            let imported: ProjectZipImportResult;
+            if (mode === "library") {
+                imported = await importLibraryZip(file, setPercent);
+                if (await addLibraryZipAssets(imported)) {
+                    await saveRemoteUserDataNow([]).catch(() => undefined);
+                }
+            } else {
+                if (!projectId) throw new Error("请选择要导入素材的作品");
+                const importTarget = target === "episode" && episodeId ? `episode:${episodeId}` : "project";
+                imported = await importDramaZip(projectId, file, importTarget, role, setPercent);
+            }
             setResult(imported);
             if (imported.failed > 0) message.warning(`导入完成：成功 ${imported.imported} 个，跳过 ${imported.skipped} 个，失败 ${imported.failed} 个`);
             else message.success(`导入完成：成功 ${imported.imported} 个，跳过 ${imported.skipped} 个`);
@@ -57,25 +69,29 @@ export function ZipImportDialog({ open, projectId, episodeId, onClose, onImporte
     return (
         <Modal title="ZIP 导入素材" open={open} onCancel={close} footer={null} destroyOnHidden>
             <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-medium text-foreground/65">
-                        导入目标
-                        <Select
-                            className="mt-1 w-full"
-                            value={target}
-                            disabled={uploading || !episodeId}
-                            options={[
-                                { value: "project", label: "项目素材库" },
-                                { value: "episode", label: "当前分集素材" },
-                            ]}
-                            onChange={(value) => setTarget(value)}
-                        />
-                    </label>
-                    <label className="text-xs font-medium text-foreground/65">
-                        素材用途
-                        <Select className="mt-1 w-full" value={role} disabled={uploading} options={ROLE_OPTIONS} onChange={(value) => setRole(value)} />
-                    </label>
-                </div>
+                {mode === "library" ? (
+                    <div className="text-xs text-foreground/65">直接导入到素材库，不绑定作品；支持图片、视频、音频、文档与代码文件。</div>
+                ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs font-medium text-foreground/65">
+                            导入目标
+                            <Select
+                                className="mt-1 w-full"
+                                value={target}
+                                disabled={uploading || !episodeId}
+                                options={[
+                                    { value: "project", label: "项目素材库" },
+                                    { value: "episode", label: "当前分集素材" },
+                                ]}
+                                onChange={(value) => setTarget(value)}
+                            />
+                        </label>
+                        <label className="text-xs font-medium text-foreground/65">
+                            素材用途
+                            <Select className="mt-1 w-full" value={role} disabled={uploading} options={ROLE_OPTIONS} onChange={(value) => setRole(value)} />
+                        </label>
+                    </div>
+                )}
                 <button
                     type="button"
                     className="batch-upload-dropzone"

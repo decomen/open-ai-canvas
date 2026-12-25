@@ -32,6 +32,12 @@ type ProjectZipImportItem struct {
 	Category   string `json:"category,omitempty"`
 	Role       string `json:"role,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// 资源元数据：素材库直接导入 ZIP 时前端据此创建素材记录（项目导入不填）。
+	MimeType   string `json:"mimeType,omitempty"`
+	Bytes      int64  `json:"bytes,omitempty"`
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
 }
 
 type ProjectZipImportResult struct {
@@ -102,6 +108,39 @@ func (s *Service) ImportProjectZip(userID, projectID, target, role string, data 
 		}
 		result.Imported++
 		result.Items = append(result.Items, item)
+	}
+	return result, nil
+}
+
+// ImportLibraryZip 把 ZIP 解压后的文件直接上传到用户资源库，不绑定作品；
+// 素材库页面的“直接导入素材库”走这里，解压校验与项目 ZIP 导入共用同一套规则。
+func (s *Service) ImportLibraryZip(userID string, data []byte) (ProjectZipImportResult, error) {
+	entries, skipped, err := readProjectZipEntries(data)
+	if err != nil {
+		return ProjectZipImportResult{}, err
+	}
+	result := ProjectZipImportResult{Items: make([]ProjectZipImportItem, 0, len(entries)+len(skipped))}
+	result.Items = append(result.Items, skipped...)
+	result.Skipped = len(skipped)
+	for _, entry := range entries {
+		// 图片素材入库要求真实宽高（素材记录校验 width/height > 0），这里先探测再上传。
+		width, height := 0, 0
+		if entry.category == UploadCategoryImage {
+			width, height = imageDimensions(entry.content)
+		}
+		digest := sha256.Sum256(entry.content)
+		identity := fmt.Sprintf("zip:library:%s:%s:%s", userID, entry.path, hex.EncodeToString(digest[:]))
+		resource, uploadErr := s.UploadResourceFile(userID, entry.path, int64(len(entry.content)), "file", width, height, 0, bytes.NewReader(entry.content), identity)
+		if uploadErr != nil {
+			result.Failed++
+			result.Items = append(result.Items, ProjectZipImportItem{Path: entry.path, Status: "failed", Category: string(entry.category), Error: uploadErr.Error()})
+			continue
+		}
+		result.Imported++
+		result.Items = append(result.Items, ProjectZipImportItem{
+			Path: entry.path, Status: "imported", ResourceID: resource.ID, Category: string(entry.category),
+			MimeType: resource.MimeType, Bytes: resource.Size, Width: width, Height: height, DurationMs: resource.DurationMs,
+		})
 	}
 	return result, nil
 }

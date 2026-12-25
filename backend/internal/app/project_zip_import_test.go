@@ -80,6 +80,47 @@ func TestProjectZipImportExtractsFilesAndSkipsUnsupported(t *testing.T) {
 	}
 }
 
+func TestLibraryZipImportUploadsResourcesWithoutProject(t *testing.T) {
+	svc, _ := newDramaTestService(t)
+	svc.dataDir = t.TempDir()
+	data := buildProjectZipBytes(t, map[string]string{
+		"素材/图片/测试图.png": "\x89PNG\r\n\x1a\nfake",
+		"docs/讲义.md":    "# 国学讲义",
+		"tool.exe":        "MZ",
+	})
+	result, err := svc.ImportLibraryZip("usr-drama", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Imported != 2 || result.Skipped != 1 || result.Failed != 0 {
+		t.Fatalf("result = %+v", result)
+	}
+	byPath := map[string]ProjectZipImportItem{}
+	for _, item := range result.Items {
+		byPath[item.Path] = item
+	}
+	doc := byPath["docs/讲义.md"]
+	if doc.ResourceID == "" || doc.Category != "document" || doc.Bytes == 0 || doc.MimeType == "" {
+		t.Fatalf("doc item = %+v", doc)
+	}
+	if byPath["tool.exe"].Status != "skipped" {
+		t.Fatalf("exe should be skipped: %+v", byPath["tool.exe"])
+	}
+	// 同一 ZIP 重复导入复用同一资源，不重复扣配额。
+	again, err := svc.ImportLibraryZip("usr-drama", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Imported != 2 || again.Failed != 0 {
+		t.Fatalf("repeat import = %+v", again)
+	}
+	for _, item := range again.Items {
+		if item.ResourceID != byPath[item.Path].ResourceID && item.Status == "imported" {
+			t.Fatalf("repeat import should reuse resource: %+v", item)
+		}
+	}
+}
+
 func TestProjectZipImportRejectsPathTraversal(t *testing.T) {
 	svc, project, _ := newZipImportTestService(t)
 	data := buildProjectZipBytes(t, map[string]string{
